@@ -59,6 +59,15 @@ impl LineEnding {
         }
     }
 
+    /// The bytes inserted for a new line.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LineEnding::Lf => "\n",
+            LineEnding::CrLf => "\r\n",
+            LineEnding::Cr => "\r",
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             LineEnding::Lf => "Unix (LF)",

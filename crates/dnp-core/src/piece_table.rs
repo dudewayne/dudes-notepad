@@ -1,11 +1,16 @@
 //! Piece table: the document is a list of spans into either the original
 //! (memory-mapped, never modified) or an append-only buffer of added text.
 //!
-//! Positions are byte offsets. The piece list is a plain `Vec` for now;
+//! Every piece caches how many `'\n'` it contains, so line lookups never
+//! touch the text: they walk the pieces and binary-search the sorted newline
+//! offsets of the piece's buffer.
+//!
+//! Positions are byte offsets. The piece list is a plain `Vec` for now, so
 //! lookups are O(pieces). Swap it for a balanced tree once edit counts grow.
 
 use std::ops::Range;
 
+use crate::line_index::Newlines;
 use crate::source::Source;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,24 +19,87 @@ enum Buf {
     Add,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Piece {
     buf: Buf,
     start: usize,
     len: usize,
+    /// Number of `'\n'` bytes in this piece.
+    nl: usize,
 }
 
-#[derive(Clone)]
-pub struct PieceTable {
-    original: Source,
-    add: Vec<u8>,
+impl Piece {
+    fn end(&self) -> usize {
+        self.start + self.len
+    }
+
+    /// `next` continues this piece in the same buffer.
+    fn joins(&self, next: &Piece) -> bool {
+        self.buf == next.buf && self.end() == next.start
+    }
+}
+
+/// Text cut out of or inserted into the table, as references into its
+/// buffers. Never copies text, so the undo history stays small even when a
+/// multi-GB selection is deleted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fragment {
     pieces: Vec<Piece>,
     len: usize,
 }
 
+impl Fragment {
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn push(&mut self, p: Piece) {
+        if p.len == 0 {
+            return;
+        }
+        self.len += p.len;
+        match self.pieces.last_mut() {
+            Some(last) if last.joins(&p) => {
+                last.len += p.len;
+                last.nl += p.nl;
+            }
+            _ => self.pieces.push(p),
+        }
+    }
+
+    /// Appends `other` after this fragment.
+    pub fn append(&mut self, other: Fragment) {
+        for p in other.pieces {
+            self.push(p);
+        }
+    }
+
+    /// Puts `other` in front of this fragment.
+    pub fn prepend(&mut self, mut other: Fragment) {
+        std::mem::swap(self, &mut other);
+        self.append(other);
+    }
+}
+
+pub struct PieceTable {
+    original: Source,
+    orig_nl: Newlines,
+    add: Vec<u8>,
+    add_nl: Vec<usize>,
+    pieces: Vec<Piece>,
+    len: usize,
+    newlines: usize,
+}
+
 impl PieceTable {
-    pub fn new(original: Source) -> Self {
+    /// `orig_nl` must hold every `'\n'` offset of `original`, sorted.
+    pub fn new(original: Source, orig_nl: Newlines) -> Self {
         let len = original.len();
+        let newlines = orig_nl.len();
         let pieces = if len == 0 {
             Vec::new()
         } else {
@@ -39,14 +107,24 @@ impl PieceTable {
                 buf: Buf::Original,
                 start: 0,
                 len,
+                nl: newlines,
             }]
         };
         Self {
             original,
+            orig_nl,
             add: Vec::new(),
+            add_nl: Vec::new(),
             pieces,
             len,
+            newlines,
         }
+    }
+
+    /// Builds a table over in-memory text (tests, small buffers).
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        let nl = memchr::memchr_iter(b'\n', bytes).collect();
+        Self::new(Source::from_bytes(bytes.to_vec()), std::sync::Arc::new(nl))
     }
 
     pub fn len(&self) -> usize {
@@ -57,112 +135,164 @@ impl PieceTable {
         self.len == 0
     }
 
-    fn piece_bytes(&self, p: &Piece) -> &[u8] {
-        let buf = match p.buf {
+    fn bytes(&self, buf: Buf) -> &[u8] {
+        match buf {
             Buf::Original => self.original.as_bytes(),
             Buf::Add => &self.add,
-        };
-        &buf[p.start..p.start + p.len]
-    }
-
-    /// Index of the piece containing `pos` and the offset inside it.
-    /// `pos == len` maps to (pieces.len(), 0).
-    fn locate(&self, pos: usize) -> (usize, usize) {
-        let mut acc = 0;
-        for (i, p) in self.pieces.iter().enumerate() {
-            if pos < acc + p.len {
-                return (i, pos - acc);
-            }
-            acc += p.len;
         }
-        (self.pieces.len(), 0)
     }
 
-    pub fn insert(&mut self, pos: usize, text: &[u8]) {
+    fn newline_list(&self, buf: Buf) -> &[usize] {
+        match buf {
+            Buf::Original => &self.orig_nl,
+            Buf::Add => &self.add_nl,
+        }
+    }
+
+    /// Newlines in `start..end` of `buf`.
+    fn count_nl(&self, buf: Buf, start: usize, end: usize) -> usize {
+        let list = self.newline_list(buf);
+        list.partition_point(|&o| o < end) - list.partition_point(|&o| o < start)
+    }
+
+    fn piece(&self, buf: Buf, start: usize, len: usize) -> Piece {
+        Piece {
+            buf,
+            start,
+            len,
+            nl: self.count_nl(buf, start, start + len),
+        }
+    }
+
+    fn piece_bytes(&self, p: &Piece) -> &[u8] {
+        &self.bytes(p.buf)[p.start..p.end()]
+    }
+
+    /// Index of the piece containing `pos`, its document offset and the
+    /// newlines before it. `pos == len` maps past the last piece.
+    fn locate(&self, pos: usize) -> (usize, usize, usize) {
+        let (mut off, mut nl) = (0, 0);
+        for (i, p) in self.pieces.iter().enumerate() {
+            if pos < off + p.len {
+                return (i, off, nl);
+            }
+            off += p.len;
+            nl += p.nl;
+        }
+        (self.pieces.len(), off, nl)
+    }
+
+    /// Inserts `text` at `pos` and returns the inserted fragment.
+    pub fn insert(&mut self, pos: usize, text: &[u8]) -> Fragment {
+        let start = self.add.len();
+        self.add_nl
+            .extend(memchr::memchr_iter(b'\n', text).map(|i| start + i));
+        self.add.extend_from_slice(text);
+        let mut frag = Fragment::default();
+        frag.push(self.piece(Buf::Add, start, text.len()));
+        self.insert_fragment(pos, &frag);
+        frag
+    }
+
+    /// Re-inserts a fragment previously returned by this table.
+    pub fn insert_fragment(&mut self, pos: usize, frag: &Fragment) {
         assert!(
             pos <= self.len,
             "insert position {pos} beyond length {}",
             self.len
         );
-        if text.is_empty() {
+        if frag.is_empty() {
             return;
         }
-        let new = Piece {
-            buf: Buf::Add,
-            start: self.add.len(),
-            len: text.len(),
-        };
-        self.add.extend_from_slice(text);
-        self.len += text.len();
-
-        let (idx, off) = self.locate(pos);
-        if off == 0 {
-            // Typing extends the previous add piece instead of creating a new one.
-            if idx > 0 {
-                let prev = &mut self.pieces[idx - 1];
-                if prev.buf == Buf::Add && prev.start + prev.len == new.start {
-                    prev.len += new.len;
-                    return;
-                }
-            }
-            self.pieces.insert(idx, new);
-        } else {
+        let (idx, off, _) = self.locate(pos);
+        let first = if pos > off {
+            // Split the piece at `pos`.
             let p = self.pieces[idx];
-            let left = Piece { len: off, ..p };
-            let right = Piece {
-                start: p.start + off,
-                len: p.len - off,
-                ..p
-            };
-            self.pieces.splice(idx..=idx, [left, new, right]);
+            let cut = pos - off;
+            let left = self.piece(p.buf, p.start, cut);
+            let right = self.piece(p.buf, p.start + cut, p.len - cut);
+            let mut new = Vec::with_capacity(frag.pieces.len() + 2);
+            new.push(left);
+            new.extend_from_slice(&frag.pieces);
+            new.push(right);
+            self.pieces.splice(idx..=idx, new);
+            idx + 1
+        } else {
+            self.pieces.splice(idx..idx, frag.pieces.iter().copied());
+            idx
+        };
+        self.len += frag.len;
+        self.newlines += frag.pieces.iter().map(|p| p.nl).sum::<usize>();
+        // Typing at the end of the last insertion extends that piece.
+        let last = first + frag.pieces.len() - 1;
+        self.join_at(last + 1);
+        self.join_at(first);
+    }
+
+    /// Merges piece `i` into piece `i - 1` if they are contiguous.
+    fn join_at(&mut self, i: usize) {
+        if i == 0 || i >= self.pieces.len() {
+            return;
+        }
+        let next = self.pieces[i];
+        let prev = &mut self.pieces[i - 1];
+        if prev.joins(&next) {
+            prev.len += next.len;
+            prev.nl += next.nl;
+            self.pieces.remove(i);
         }
     }
 
-    pub fn delete(&mut self, range: Range<usize>) {
+    /// Removes `range` and returns what was removed.
+    pub fn remove(&mut self, range: Range<usize>) -> Fragment {
         assert!(
             range.start <= range.end && range.end <= self.len,
-            "bad delete range {range:?}"
+            "bad remove range {range:?} (len {})",
+            self.len
         );
+        let mut removed = Fragment::default();
         if range.is_empty() {
-            return;
+            return removed;
         }
-        let mut out = Vec::with_capacity(self.pieces.len() + 1);
-        let mut acc = 0;
-        for p in &self.pieces {
-            let (ps, pe) = (acc, acc + p.len);
-            acc = pe;
-            if pe <= range.start || ps >= range.end {
-                out.push(*p);
-                continue;
+        let (first, mut off, _) = self.locate(range.start);
+        let mut keep = Vec::with_capacity(2);
+        let mut last = first;
+        while last < self.pieces.len() && off < range.end {
+            let p = self.pieces[last];
+            let (ps, pe) = (off, off + p.len);
+            let cut_start = range.start.max(ps) - ps;
+            let cut_end = range.end.min(pe) - ps;
+            if cut_start > 0 {
+                keep.push(self.piece(p.buf, p.start, cut_start));
             }
-            if ps < range.start {
-                out.push(Piece {
-                    len: range.start - ps,
-                    ..*p
-                });
+            removed.push(self.piece(p.buf, p.start + cut_start, cut_end - cut_start));
+            if cut_end < p.len {
+                keep.push(self.piece(p.buf, p.start + cut_end, p.len - cut_end));
             }
-            if pe > range.end {
-                let cut = range.end - ps;
-                out.push(Piece {
-                    start: p.start + cut,
-                    len: pe - range.end,
-                    ..*p
-                });
-            }
+            off = pe;
+            last += 1;
         }
-        self.pieces = out;
-        self.len -= range.len();
+        let kept = keep.len();
+        self.pieces.splice(first..last, keep);
+        self.len -= removed.len;
+        self.newlines -= removed.pieces.iter().map(|p| p.nl).sum::<usize>();
+        self.join_at(first + kept);
+        removed
     }
 
     /// Iterates the byte chunks covering `range`, in order, without copying.
     pub fn chunks(&self, range: Range<usize>) -> impl Iterator<Item = &[u8]> {
-        let mut acc = 0;
-        self.pieces.iter().filter_map(move |p| {
-            let (ps, pe) = (acc, acc + p.len);
-            acc = pe;
+        let (first, start_off, _) = self.locate(range.start);
+        let mut off = start_off;
+        self.pieces[first..].iter().map_while(move |p| {
+            let (ps, pe) = (off, off + p.len);
+            off = pe;
+            if ps >= range.end {
+                return None;
+            }
             let s = range.start.max(ps);
             let e = range.end.min(pe);
-            (s < e).then(|| &self.piece_bytes(p)[s - ps..e - ps])
+            Some(&self.piece_bytes(p)[s - ps..e - ps])
         })
     }
 
@@ -182,33 +312,94 @@ impl PieceTable {
         }
         Ok(())
     }
+
+    pub fn line_count(&self) -> usize {
+        self.newlines + 1
+    }
+
+    /// Byte offset where line `line` (0-based) starts.
+    pub fn line_start(&self, line: usize) -> Option<usize> {
+        if line == 0 {
+            return Some(0);
+        }
+        if line > self.newlines {
+            return None;
+        }
+        // Find the `line`-th newline (1-based) and step past it.
+        let (mut off, mut seen) = (0, 0);
+        for p in &self.pieces {
+            if seen + p.nl >= line {
+                let list = self.newline_list(p.buf);
+                let first = list.partition_point(|&o| o < p.start);
+                let nl_at = list[first + (line - seen - 1)];
+                return Some(off + (nl_at - p.start) + 1);
+            }
+            off += p.len;
+            seen += p.nl;
+        }
+        unreachable!("newline count out of sync")
+    }
+
+    /// Byte range of line `line`, excluding its `'\n'` (a `'\r'` stays).
+    pub fn line_range(&self, line: usize) -> Option<Range<usize>> {
+        let start = self.line_start(line)?;
+        let end = match self.line_start(line + 1) {
+            Some(next) => next - 1,
+            None => self.len,
+        };
+        Some(start..end)
+    }
+
+    /// Line containing byte offset `pos` (`pos == len` is on the last line).
+    pub fn line_of_offset(&self, pos: usize) -> usize {
+        let (idx, off, nl) = self.locate(pos.min(self.len));
+        match self.pieces.get(idx) {
+            Some(p) => nl + self.count_nl(p.buf, p.start, p.start + (pos - off)),
+            None => self.newlines,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn table(s: &str) -> PieceTable {
-        PieceTable::new(Source::from_bytes(s.as_bytes().to_vec()))
-    }
-
     fn text(t: &PieceTable) -> String {
         String::from_utf8(t.slice(0..t.len())).unwrap()
     }
 
+    /// Checks every line query against a plain string.
+    fn check_lines(t: &PieceTable) {
+        let s = text(t);
+        let lines: Vec<&str> = s.split('\n').collect();
+        assert_eq!(t.line_count(), lines.len(), "line count of {s:?}");
+        let mut start = 0;
+        for (i, l) in lines.iter().enumerate() {
+            assert_eq!(
+                t.line_range(i),
+                Some(start..start + l.len()),
+                "line {i} of {s:?}"
+            );
+            for p in start..=start + l.len() {
+                assert_eq!(t.line_of_offset(p), i, "offset {p} of {s:?}");
+            }
+            start += l.len() + 1;
+        }
+        assert_eq!(t.line_range(lines.len()), None);
+    }
+
     #[test]
     fn insert_start_middle_end() {
-        let mut t = table("hello world");
+        let mut t = PieceTable::from_bytes(b"hello world");
         t.insert(0, b">> ");
         t.insert(8, b",");
-        let end = t.len();
-        t.insert(end, b"!");
+        t.insert(t.len(), b"!");
         assert_eq!(text(&t), ">> hello, world!");
     }
 
     #[test]
     fn typing_coalesces_pieces() {
-        let mut t = table("ab");
+        let mut t = PieceTable::from_bytes(b"ab");
         t.insert(1, b"x");
         t.insert(2, b"y");
         t.insert(3, b"z");
@@ -217,28 +408,91 @@ mod tests {
     }
 
     #[test]
-    fn delete_across_pieces() {
-        let mut t = table("hello world");
+    fn remove_across_pieces() {
+        let mut t = PieceTable::from_bytes(b"hello world");
         t.insert(5, b" big");
         assert_eq!(text(&t), "hello big world");
-        t.delete(3..12);
+        let gone = t.remove(3..12);
         assert_eq!(text(&t), "helrld");
-        t.delete(0..t.len());
-        assert_eq!(text(&t), "");
+        assert_eq!(gone.len(), 9);
+        t.insert_fragment(3, &gone);
+        assert_eq!(text(&t), "hello big world");
+        t.remove(0..t.len());
         assert!(t.is_empty());
     }
 
     #[test]
     fn empty_source() {
-        let mut t = PieceTable::new(Source::Empty);
-        t.insert(0, b"new");
-        assert_eq!(text(&t), "new");
+        let mut t = PieceTable::from_bytes(b"");
+        t.insert(0, b"new\n");
+        assert_eq!(text(&t), "new\n");
+        check_lines(&t);
     }
 
     #[test]
     fn slice_partial() {
-        let mut t = table("0123456789");
+        let mut t = PieceTable::from_bytes(b"0123456789");
         t.insert(5, b"ab");
         assert_eq!(t.slice(3..9), b"34ab56");
+    }
+
+    #[test]
+    fn lines_follow_edits() {
+        let mut t = PieceTable::from_bytes(b"one\ntwo\nthree");
+        check_lines(&t);
+        t.insert(5, b"X\nY");
+        check_lines(&t);
+        t.remove(2..9);
+        check_lines(&t);
+        t.insert(t.len(), b"\n");
+        check_lines(&t);
+    }
+
+    /// Random edits against a `Vec<u8>` model.
+    #[test]
+    fn random_edits_match_model() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut rand = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n.max(1) as u64) as usize
+        };
+        let mut model = b"alpha\nbeta\n\ngamma delta\nepsilon".to_vec();
+        let mut t = PieceTable::from_bytes(&model);
+        let snippets: [&[u8]; 5] = [b"x", b"\n", b"yz\n", b"\n\nq", b"long text "];
+        // (position, removed fragment, removed bytes, inserted length)
+        let mut undo: Vec<(usize, Fragment, Vec<u8>, usize)> = Vec::new();
+        for step in 0..2000 {
+            match rand(4) {
+                0 | 1 => {
+                    let pos = rand(model.len() + 1);
+                    let s = snippets[rand(snippets.len())];
+                    let f = t.insert(pos, s);
+                    model.splice(pos..pos, s.iter().copied());
+                    undo.push((pos, Fragment::default(), Vec::new(), f.len()));
+                }
+                2 => {
+                    let a = rand(model.len() + 1);
+                    let b = (a + rand(8)).min(model.len());
+                    let f = t.remove(a..b);
+                    let bytes: Vec<u8> = model.drain(a..b).collect();
+                    undo.push((a, f, bytes, 0));
+                }
+                _ => {
+                    if let Some((pos, removed, bytes, inserted)) = undo.pop() {
+                        t.remove(pos..pos + inserted);
+                        model.drain(pos..pos + inserted);
+                        t.insert_fragment(pos, &removed);
+                        model.splice(pos..pos, bytes);
+                    }
+                }
+            }
+            assert_eq!(t.slice(0..t.len()), model, "step {step}");
+            if step % 50 == 0 {
+                check_lines(&t);
+            }
+        }
+        check_lines(&t);
     }
 }

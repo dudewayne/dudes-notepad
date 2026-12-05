@@ -9,9 +9,11 @@
 pub mod document;
 pub mod encoding;
 pub mod error;
+mod history;
 pub mod line_index;
 pub mod piece_table;
 pub mod source;
+pub mod text;
 
 pub use document::Document;
 pub use encoding::{LineEnding, TextEncoding};

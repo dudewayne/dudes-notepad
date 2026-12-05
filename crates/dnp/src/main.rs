@@ -1,6 +1,7 @@
 //! dnp — Dude's NotePad.
 
 mod app;
+mod editor;
 
 use std::path::PathBuf;
 
@@ -20,7 +21,7 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "dnp",
         options,
-        Box::new(move |_cc| Ok(Box::new(app::DnpApp::new(files)))),
+        Box::new(move |cc| Ok(Box::new(app::DnpApp::new(cc.egui_ctx.clone(), files)))),
     )
     .map_err(|e| anyhow::anyhow!("failed to start dnp: {e}"))
 }

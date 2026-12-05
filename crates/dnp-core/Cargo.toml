@@ -8,7 +8,7 @@ license.workspace = true
 encoding_rs = "0.8.44"
 memchr = "2.8.3"
 memmap2 = "0.9.12"
+tempfile = "3.27.0"
 thiserror = "2.0.21"
 
 [dev-dependencies]
-tempfile = "3.27.0"

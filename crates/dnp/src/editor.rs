@@ -1,0 +1,748 @@
+//! The text editor widget.
+//!
+//! Scrolling is tracked as an integer top line (plus a horizontal pixel
+//! offset), never as a pixel position over the whole document, so it stays
+//! exact for files with hundreds of millions of lines. Each frame only the
+//! visible lines are read from the document, laid out and painted.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use dnp_core::Document;
+use eframe::egui::{
+    self, Align2, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Key, Modifiers, Pos2,
+    Rect, Sense, Stroke, TextStyle, Ui, Vec2, pos2, text::CCursor, vec2,
+};
+
+/// Longest slice of a single line that gets laid out. Keeps one huge line
+/// (minified JSON, binary junk) from freezing the frame.
+/// TODO: lay out long lines in windows around the viewport instead.
+const MAX_LINE_BYTES: usize = 16 * 1024;
+const TAB_WIDTH: usize = 4;
+const SCROLLBAR_W: f32 = 12.0;
+const TEXT_PAD: f32 = 4.0;
+/// Largest selection copied to the clipboard.
+const MAX_COPY_BYTES: usize = 256 * 1024 * 1024;
+
+/// Per-document view state: cursor, selection, scroll position.
+pub struct EditorState {
+    /// Byte offset of the cursor.
+    pub cursor: usize,
+    /// Other end of the selection (equals `cursor` when nothing is selected).
+    pub anchor: usize,
+    top_line: usize,
+    scroll_x: f32,
+    wheel_accum: f32,
+    /// x position kept while moving up/down through shorter lines.
+    desired_x: Option<f32>,
+    selecting: bool,
+    /// Pointer offset inside the scrollbar thumb while dragging it.
+    thumb_grab: Option<f32>,
+    want_focus: bool,
+    /// Message for the status bar (e.g. why an edit was refused).
+    pub notice: Option<String>,
+}
+
+impl Default for EditorState {
+    fn default() -> Self {
+        Self {
+            cursor: 0,
+            anchor: 0,
+            top_line: 0,
+            scroll_x: 0.0,
+            wheel_accum: 0.0,
+            desired_x: None,
+            selecting: false,
+            thumb_grab: None,
+            want_focus: true,
+            notice: None,
+        }
+    }
+}
+
+impl EditorState {
+    pub fn selection(&self) -> Range<usize> {
+        self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
+    }
+
+    pub fn focus(&mut self) {
+        self.want_focus = true;
+    }
+
+    fn set_cursor(&mut self, pos: usize, extend: bool) {
+        self.cursor = pos;
+        if !extend {
+            self.anchor = pos;
+        }
+    }
+}
+
+/// One laid-out line: its galley plus a map from display characters back to
+/// byte offsets (tabs expand to several display chars).
+struct LineView {
+    start: usize,
+    galley: Arc<Galley>,
+    /// Byte offset (relative to `start`) of each display char, plus one
+    /// trailing entry for the end of the line.
+    map: Vec<usize>,
+}
+
+impl LineView {
+    fn x_of(&self, pos: usize) -> f32 {
+        let rel = pos.saturating_sub(self.start);
+        let idx = self
+            .map
+            .partition_point(|&o| o < rel)
+            .min(self.map.len() - 1);
+        self.galley.pos_from_cursor(CCursor::new(idx)).min.x
+    }
+
+    fn pos_at_x(&self, x: f32) -> usize {
+        let idx = self
+            .galley
+            .cursor_from_pos(vec2(x, self.galley.size().y / 2.0))
+            .index
+            .0;
+        self.start + self.map[idx.min(self.map.len() - 1)]
+    }
+
+    fn end_x(&self) -> f32 {
+        self.galley.size().x
+    }
+}
+
+/// Everything the widget needs to know about fonts and geometry this frame.
+struct Metrics {
+    font: FontId,
+    row_h: f32,
+    char_w: f32,
+    text_color: Color32,
+}
+
+impl Metrics {
+    fn new(ui: &Ui) -> Self {
+        let font = TextStyle::Monospace.resolve(ui.style());
+        let (row_h, char_w) = ui
+            .ctx()
+            .fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
+        Self {
+            font,
+            row_h: (row_h * 1.2).round(),
+            char_w,
+            text_color: ui.visuals().text_color(),
+        }
+    }
+
+    fn layout(&self, ui: &Ui, doc: &Document, line: usize) -> Option<LineView> {
+        let range = doc.line_content(line)?;
+        let truncated = range.len() > MAX_LINE_BYTES;
+        let bytes = doc.slice(range.start..range.end.min(range.start + MAX_LINE_BYTES));
+        let mut text = String::with_capacity(bytes.len());
+        let mut map = Vec::with_capacity(bytes.len() + 1);
+        let mut col = 0;
+        for (off, c) in dnp_core::text::decode(&bytes) {
+            match c {
+                '\t' => {
+                    let n = TAB_WIDTH - col % TAB_WIDTH;
+                    text.extend(std::iter::repeat_n(' ', n));
+                    map.extend(std::iter::repeat_n(off, n));
+                    col += n;
+                    continue;
+                }
+                // Show control characters as their Unicode "symbol for" glyphs.
+                '\0'..='\x1f' => text.push(char::from_u32(0x2400 + c as u32).unwrap_or('?')),
+                '\x7f' => text.push('\u{2421}'),
+                c => text.push(c),
+            }
+            map.push(off);
+            col += 1;
+        }
+        map.push(bytes.len());
+        if truncated {
+            text.push_str(" …");
+        }
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text, self.font.clone(), self.text_color);
+        Some(LineView {
+            start: range.start,
+            galley,
+            map,
+        })
+    }
+}
+
+/// Display column (1-based, tabs expanded) of `pos`, for the status bar.
+pub fn display_column(doc: &Document, pos: usize) -> usize {
+    let Some(line) = doc.line_content(doc.line_of_offset(pos)) else {
+        return 1;
+    };
+    let end = pos.min(line.end).min(line.start + MAX_LINE_BYTES);
+    let bytes = doc.slice(line.start..end);
+    let mut col = 0;
+    for (_, c) in dnp_core::text::decode(&bytes) {
+        col += if c == '\t' {
+            TAB_WIDTH - col % TAB_WIDTH
+        } else {
+            1
+        };
+    }
+    col + 1
+}
+
+/// Shows the editor for `doc` filling the available space.
+pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Response {
+    let m = Metrics::new(ui);
+    let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    let id = response.id;
+
+    st.cursor = st.cursor.min(doc.len());
+    st.anchor = st.anchor.min(doc.len());
+
+    let line_count = doc.line_count().max(1);
+    let digits = (line_count.ilog10() + 1).max(3) as f32;
+    let gutter_w = (digits * m.char_w + 3.0 * TEXT_PAD).round();
+    let gutter = Rect::from_min_max(rect.min, pos2(rect.left() + gutter_w, rect.bottom()));
+    let scrollbar = Rect::from_min_max(pos2(rect.right() - SCROLLBAR_W, rect.top()), rect.max);
+    let text_rect = Rect::from_min_max(
+        pos2(gutter.right(), rect.top()),
+        pos2(scrollbar.left(), rect.bottom()),
+    );
+    let rows = ((text_rect.height() / m.row_h).floor() as usize).max(1);
+    let max_top = line_count.saturating_sub(rows);
+
+    // ----- focus -----------------------------------------------------------
+    if st.want_focus || response.clicked() || response.drag_started() {
+        response.request_focus();
+        st.want_focus = false;
+    }
+    let focused = response.has_focus();
+    if focused {
+        ui.memory_mut(|mem| {
+            mem.set_focus_lock_filter(
+                id,
+                EventFilter {
+                    tab: true,
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    escape: false,
+                },
+            )
+        });
+    }
+
+    let mut follow_cursor = false;
+
+    // ----- keyboard & clipboard --------------------------------------------
+    if focused {
+        let events = ui.input(|i| i.events.clone());
+        for ev in events {
+            follow_cursor |= handle_event(ui, doc, st, &m, &ev, rows);
+        }
+    }
+
+    // ----- mouse -----------------------------------------------------------
+    let hover_text = ui.rect_contains_pointer(text_rect.union(gutter));
+    if hover_text {
+        ui.ctx().set_cursor_icon(CursorIcon::Text);
+        let delta = ui.input(|i| i.smooth_scroll_delta);
+        if delta != Vec2::ZERO {
+            st.wheel_accum -= delta.y;
+            let lines = (st.wheel_accum / m.row_h).trunc();
+            st.wheel_accum -= lines * m.row_h;
+            st.top_line = (st.top_line as i64 + lines as i64).clamp(0, max_top as i64) as usize;
+            st.scroll_x = (st.scroll_x - delta.x).max(0.0);
+        }
+    }
+
+    let pos_at = |doc: &Document, st: &EditorState, p: Pos2| -> usize {
+        let row = ((p.y - text_rect.top()) / m.row_h).floor();
+        let line = (st.top_line as f64 + row as f64).clamp(0.0, (line_count - 1) as f64) as usize;
+        match m.layout(ui, doc, line) {
+            Some(lv) => lv.pos_at_x(p.x - text_rect.left() - TEXT_PAD + st.scroll_x),
+            None => doc.len(),
+        }
+    };
+
+    let (pressed, down, pointer, shift) = ui.input(|i| {
+        (
+            i.pointer.primary_pressed(),
+            i.pointer.primary_down(),
+            i.pointer.interact_pos(),
+            i.modifiers.shift,
+        )
+    });
+    if let Some(p) = pointer {
+        if pressed && text_rect.contains(p) {
+            doc.break_undo_group();
+            st.set_cursor(pos_at(doc, st, p), shift);
+            st.selecting = true;
+            st.desired_x = None;
+        } else if pressed && gutter.contains(p) {
+            // Clicking a line number selects the whole line.
+            let line = pos_at(doc, st, p);
+            let line = doc.line_of_offset(line);
+            if let Some(r) = doc.line_range(line) {
+                st.anchor = r.start;
+                st.cursor = doc.next_char(r.end);
+            }
+        } else if st.selecting && down {
+            st.cursor = pos_at(doc, st, p);
+            // Auto-scroll while dragging past the edges.
+            if p.y < text_rect.top() {
+                st.top_line = st.top_line.saturating_sub(1);
+            } else if p.y > text_rect.bottom() {
+                st.top_line = (st.top_line + 1).min(max_top);
+            }
+            if p.y < text_rect.top() || p.y > text_rect.bottom() {
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+    if !down {
+        st.selecting = false;
+    }
+    if response.triple_clicked() {
+        let line = doc.line_of_offset(st.cursor);
+        if let Some(r) = doc.line_range(line) {
+            st.anchor = r.start;
+            st.cursor = doc.next_char(r.end);
+        }
+    } else if response.double_clicked() {
+        let w = doc.word_at(st.cursor);
+        st.anchor = w.start;
+        st.cursor = w.end;
+    }
+
+    // ----- scrollbar -------------------------------------------------------
+    let sb = ui.interact(scrollbar, id.with("vscroll"), Sense::click_and_drag());
+    let track_h = scrollbar.height();
+    let thumb_h = if max_top == 0 {
+        track_h
+    } else {
+        (track_h * rows as f32 / line_count as f32).max(24.0)
+    };
+    let thumb_room = (track_h - thumb_h).max(1.0);
+    let thumb_y = |top: usize| -> f32 {
+        if max_top == 0 {
+            0.0
+        } else {
+            (top as f64 / max_top as f64 * thumb_room as f64) as f32
+        }
+    };
+    if let Some(p) = sb.interact_pointer_pos() {
+        let y = p.y - scrollbar.top();
+        let grab = *st.thumb_grab.get_or_insert_with(|| {
+            let t = thumb_y(st.top_line);
+            if (t..t + thumb_h).contains(&y) {
+                y - t
+            } else {
+                thumb_h / 2.0
+            }
+        });
+        let frac = ((y - grab) / thumb_room).clamp(0.0, 1.0) as f64;
+        st.top_line = (frac * max_top as f64).round() as usize;
+    } else {
+        st.thumb_grab = None;
+    }
+
+    // ----- keep cursor visible ---------------------------------------------
+    let cursor_line = doc.line_of_offset(st.cursor);
+    let cursor_view = m.layout(ui, doc, cursor_line);
+    if follow_cursor {
+        if cursor_line < st.top_line {
+            st.top_line = cursor_line;
+        } else if cursor_line >= st.top_line + rows {
+            st.top_line = cursor_line + 1 - rows;
+        }
+        if let Some(lv) = &cursor_view {
+            let x = lv.x_of(st.cursor);
+            let margin = 4.0 * m.char_w;
+            let width = text_rect.width() - 2.0 * TEXT_PAD;
+            if x < st.scroll_x + margin {
+                st.scroll_x = (x - margin).max(0.0);
+            } else if x > st.scroll_x + width - margin {
+                st.scroll_x = x - width + margin;
+            }
+        }
+    }
+    st.top_line = st.top_line.min(max_top);
+
+    // ----- paint -----------------------------------------------------------
+    let v = ui.visuals();
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(text_rect, 0.0, v.extreme_bg_color);
+    painter.rect_filled(gutter, 0.0, v.faint_bg_color);
+    let text_painter = painter.with_clip_rect(text_rect);
+    let sel = st.selection();
+    let text_x = text_rect.left() + TEXT_PAD - st.scroll_x;
+
+    for row in 0..=rows {
+        let line = st.top_line + row;
+        let Some(lv) = m.layout(ui, doc, line) else {
+            break;
+        };
+        let y = text_rect.top() + row as f32 * m.row_h;
+        let row_rect =
+            Rect::from_min_size(pos2(text_rect.left(), y), vec2(text_rect.width(), m.row_h));
+
+        if line == cursor_line && sel.is_empty() {
+            text_painter.rect_filled(row_rect, 0.0, v.faint_bg_color);
+        }
+        // Selection, including a sliver for a selected line break.
+        let full = doc.line_range(line).unwrap_or(lv.start..lv.start);
+        let line_end_incl = doc.next_char(full.end).max(full.end + 1);
+        if sel.start < line_end_incl && sel.end > lv.start {
+            let x0 = lv.x_of(sel.start.max(lv.start));
+            let x1 = if sel.end > full.end {
+                lv.end_x() + m.char_w * 0.6
+            } else {
+                lv.x_of(sel.end)
+            };
+            let r = Rect::from_min_max(pos2(text_x + x0, y), pos2(text_x + x1, y + m.row_h));
+            text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
+        }
+        let gy = y + (m.row_h - lv.galley.size().y) / 2.0;
+        text_painter.galley(pos2(text_x, gy), lv.galley.clone(), m.text_color);
+
+        let num_color = if line == cursor_line {
+            v.text_color()
+        } else {
+            v.weak_text_color()
+        };
+        painter.text(
+            pos2(gutter.right() - 2.0 * TEXT_PAD, y + m.row_h / 2.0),
+            Align2::RIGHT_CENTER,
+            (line + 1).to_string(),
+            m.font.clone(),
+            num_color,
+        );
+    }
+
+    // Cursor (steady, no blinking: keeps idle CPU at zero).
+    if (st.top_line..st.top_line + rows + 1).contains(&cursor_line)
+        && let Some(lv) = &cursor_view
+    {
+        let x = text_x + lv.x_of(st.cursor);
+        let y = text_rect.top() + (cursor_line - st.top_line) as f32 * m.row_h;
+        let color = if focused {
+            v.text_cursor.stroke.color
+        } else {
+            v.weak_text_color()
+        };
+        text_painter.line_segment(
+            [pos2(x, y + 1.0), pos2(x, y + m.row_h - 1.0)],
+            Stroke::new(2.0, color),
+        );
+    }
+
+    // Scrollbar.
+    painter.rect_filled(scrollbar, 0.0, v.extreme_bg_color);
+    if max_top > 0 {
+        let top = scrollbar.top() + thumb_y(st.top_line);
+        let thumb = Rect::from_min_size(
+            pos2(scrollbar.left() + 2.0, top),
+            vec2(SCROLLBAR_W - 4.0, thumb_h),
+        );
+        let color = if sb.hovered() || sb.dragged() {
+            v.widgets.hovered.bg_fill
+        } else {
+            v.widgets.inactive.bg_fill
+        };
+        painter.rect_filled(thumb, 3.0, color);
+    }
+
+    response
+}
+
+/// Applies one input event. Returns true if the cursor should be scrolled
+/// into view.
+fn handle_event(
+    ui: &Ui,
+    doc: &mut Document,
+    st: &mut EditorState,
+    m: &Metrics,
+    ev: &Event,
+    rows: usize,
+) -> bool {
+    match ev {
+        Event::Text(t) => insert(doc, st, t.as_bytes()),
+        Event::Paste(t) => {
+            let t = normalize_newlines(t, doc.line_ending.as_str());
+            insert(doc, st, t.as_bytes())
+        }
+        Event::Copy => {
+            copy(ui, doc, st);
+            false
+        }
+        Event::Cut => {
+            if copy(ui, doc, st) {
+                insert(doc, st, b"");
+            }
+            true
+        }
+        Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } => handle_key(ui, doc, st, m, *key, *modifiers, rows),
+        _ => false,
+    }
+}
+
+fn handle_key(
+    ui: &Ui,
+    doc: &mut Document,
+    st: &mut EditorState,
+    m: &Metrics,
+    key: Key,
+    mods: Modifiers,
+    rows: usize,
+) -> bool {
+    let ctrl = mods.command;
+    let shift = mods.shift;
+    let sel = st.selection();
+    let vertical = matches!(
+        key,
+        Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown
+    );
+    if !vertical {
+        st.desired_x = None;
+    }
+    let mut moved = true;
+    match key {
+        Key::ArrowLeft => {
+            doc.break_undo_group();
+            let to = if !sel.is_empty() && !shift {
+                sel.start
+            } else if ctrl {
+                doc.word_left(st.cursor)
+            } else {
+                doc.prev_char(st.cursor)
+            };
+            st.set_cursor(to, shift);
+        }
+        Key::ArrowRight => {
+            doc.break_undo_group();
+            let to = if !sel.is_empty() && !shift {
+                sel.end
+            } else if ctrl {
+                doc.word_right(st.cursor)
+            } else {
+                doc.next_char(st.cursor)
+            };
+            st.set_cursor(to, shift);
+        }
+        Key::ArrowUp if ctrl => {
+            st.top_line = st.top_line.saturating_sub(1);
+            moved = false;
+        }
+        Key::ArrowDown if ctrl => {
+            st.top_line += 1;
+            moved = false;
+        }
+        Key::ArrowUp => move_vertical(ui, doc, st, m, -1, shift),
+        Key::ArrowDown => move_vertical(ui, doc, st, m, 1, shift),
+        Key::PageUp => {
+            st.top_line = st.top_line.saturating_sub(rows);
+            move_vertical(ui, doc, st, m, -(rows as i64), shift);
+        }
+        Key::PageDown => {
+            st.top_line += rows;
+            move_vertical(ui, doc, st, m, rows as i64, shift);
+        }
+        Key::Home => {
+            doc.break_undo_group();
+            let to = if ctrl {
+                0
+            } else {
+                // Smart home: first non-blank, then column 0.
+                let line = doc.line_of_offset(st.cursor);
+                let fnb = doc.first_non_blank(line);
+                if st.cursor == fnb {
+                    doc.line_range(line).map_or(0, |r| r.start)
+                } else {
+                    fnb
+                }
+            };
+            st.set_cursor(to, shift);
+        }
+        Key::End => {
+            doc.break_undo_group();
+            let to = if ctrl {
+                doc.len()
+            } else {
+                doc.line_content(doc.line_of_offset(st.cursor))
+                    .map_or(doc.len(), |r| r.end)
+            };
+            st.set_cursor(to, shift);
+        }
+        Key::Backspace => {
+            if sel.is_empty() {
+                let from = if ctrl {
+                    doc.word_left(st.cursor)
+                } else {
+                    doc.prev_char(st.cursor)
+                };
+                st.anchor = from;
+            }
+            return insert(doc, st, b"");
+        }
+        Key::Delete => {
+            if sel.is_empty() {
+                let to = if ctrl {
+                    doc.word_right(st.cursor)
+                } else {
+                    doc.next_char(st.cursor)
+                };
+                st.anchor = to;
+            }
+            return insert(doc, st, b"");
+        }
+        Key::Enter => {
+            // Auto-indent: carry over the current line's leading whitespace.
+            let line = doc.line_of_offset(sel.start);
+            let line_start = doc.line_range(line).map_or(0, |r| r.start);
+            let indent_end = doc.first_non_blank(line).min(sel.start);
+            let mut text = doc.line_ending.as_str().as_bytes().to_vec();
+            text.extend(doc.slice(line_start..indent_end));
+            return insert(doc, st, &text);
+        }
+        Key::Tab if !ctrl => return insert(doc, st, b"\t"),
+        Key::A if ctrl => {
+            st.anchor = 0;
+            st.cursor = doc.len();
+            moved = false;
+        }
+        Key::Z if ctrl && shift => return redo(doc, st),
+        Key::Z if ctrl => return undo(doc, st),
+        Key::Y if ctrl => return redo(doc, st),
+        Key::D if ctrl => {
+            // Duplicate the current line (Notepad++ Ctrl+D).
+            let line = doc.line_of_offset(st.cursor);
+            if let Some(r) = doc.line_content(line) {
+                let mut text = doc.line_ending.as_str().as_bytes().to_vec();
+                text.extend(doc.slice(r.clone()));
+                let (c, a) = (st.cursor, st.anchor);
+                if doc.replace(r.end..r.end, &text).is_some() {
+                    doc.break_undo_group();
+                    (st.cursor, st.anchor) = (c, a);
+                } else {
+                    refuse(doc, st);
+                }
+            }
+        }
+        Key::Escape => {
+            st.anchor = st.cursor;
+            moved = false;
+        }
+        _ => moved = false,
+    }
+    moved
+}
+
+fn move_vertical(
+    ui: &Ui,
+    doc: &mut Document,
+    st: &mut EditorState,
+    m: &Metrics,
+    delta: i64,
+    extend: bool,
+) {
+    doc.break_undo_group();
+    let line = doc.line_of_offset(st.cursor);
+    let x = match st.desired_x {
+        Some(x) => x,
+        None => m.layout(ui, doc, line).map_or(0.0, |lv| lv.x_of(st.cursor)),
+    };
+    let last = doc.line_count().saturating_sub(1) as i64;
+    let target = (line as i64 + delta).clamp(0, last) as usize;
+    let to = if target == line && delta < 0 {
+        0
+    } else if target == line && delta > 0 {
+        doc.len()
+    } else {
+        m.layout(ui, doc, target)
+            .map_or(st.cursor, |lv| lv.pos_at_x(x))
+    };
+    st.set_cursor(to, extend);
+    st.desired_x = Some(x);
+}
+
+/// Replaces the selection with `text`.
+fn insert(doc: &mut Document, st: &mut EditorState, text: &[u8]) -> bool {
+    let sel = st.selection();
+    if sel.is_empty() && text.is_empty() {
+        return true;
+    }
+    match doc.replace(sel, text) {
+        Some(pos) => st.set_cursor(pos, false),
+        None => refuse(doc, st),
+    }
+    true
+}
+
+fn refuse(doc: &Document, st: &mut EditorState) {
+    st.notice = Some(if doc.is_ready() {
+        format!(
+            "Read-only: editing {} files is not supported yet",
+            doc.encoding.label()
+        )
+    } else {
+        "Read-only until line indexing finishes".to_owned()
+    });
+}
+
+pub fn undo(doc: &mut Document, st: &mut EditorState) -> bool {
+    if let Some(r) = doc.undo() {
+        st.set_cursor(r.end, false);
+    }
+    true
+}
+
+pub fn redo(doc: &mut Document, st: &mut EditorState) -> bool {
+    if let Some(r) = doc.redo() {
+        st.set_cursor(r.end, false);
+    }
+    true
+}
+
+/// Copies the selection to the clipboard. Returns false if nothing was copied.
+fn copy(ui: &Ui, doc: &Document, st: &mut EditorState) -> bool {
+    let sel = st.selection();
+    if sel.is_empty() {
+        return false;
+    }
+    if sel.len() > MAX_COPY_BYTES {
+        st.notice = Some(format!(
+            "Selection too large to copy (limit {} MiB)",
+            MAX_COPY_BYTES >> 20
+        ));
+        return false;
+    }
+    let text = String::from_utf8_lossy(&doc.slice(sel)).into_owned();
+    ui.ctx().copy_text(text);
+    true
+}
+
+/// Converts any mix of `\r\n`, `\r` and `\n` to `ending`.
+fn normalize_newlines(text: &str, ending: &str) -> String {
+    let unified = text.replace("\r\n", "\n").replace('\r', "\n");
+    if ending == "\n" {
+        unified
+    } else {
+        unified.replace('\n', ending)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newline_normalisation() {
+        assert_eq!(normalize_newlines("a\r\nb\rc\nd", "\n"), "a\nb\nc\nd");
+        assert_eq!(normalize_newlines("a\nb", "\r\n"), "a\r\nb");
+    }
+}

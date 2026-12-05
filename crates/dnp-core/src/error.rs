@@ -8,6 +8,12 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    #[error("cannot save {path}: {source}")]
+    Save {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

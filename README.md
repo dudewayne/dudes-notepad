@@ -23,3 +23,19 @@ The binary ends up at `target/release/dnp`.
 2. Edits go into a piece table; the original file is never copied.
 3. Line starts are indexed on a background thread; scanned pages are released.
 4. Only the visible lines are fetched and drawn.
+
+## Keyboard
+
+| Keys | Action |
+|---|---|
+| Ctrl+N / Ctrl+O / Ctrl+W | New / open / close tab |
+| Ctrl+S / Ctrl+Shift+S | Save / save as |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo |
+| Ctrl+X / C / V, Ctrl+A | Clipboard, select all |
+| Ctrl+D | Duplicate line |
+| Ctrl+←/→, Ctrl+Backspace/Delete | Word motion / word delete |
+| Home (twice) | First non-blank, then column 0 |
+| Ctrl+↑/↓ | Scroll without moving the cursor |
+
+Files are editable once line indexing finishes (shown in the status bar).
