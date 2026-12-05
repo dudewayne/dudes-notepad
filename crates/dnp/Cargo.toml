@@ -1,0 +1,13 @@
+[package]
+name = "dnp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+dnp-core = { version = "0.1.0", path = "../dnp-core" }
+eframe = "0.38.0"
+env_logger = "0.11.12"
+log = "0.4.35"
+rfd = "0.18.0"

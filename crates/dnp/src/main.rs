@@ -1,0 +1,26 @@
+//! dnp — Dude's NotePad.
+
+mod app;
+
+use std::path::PathBuf;
+
+fn main() -> anyhow::Result<()> {
+    env_logger::init();
+
+    let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("dnp")
+            .with_app_id("dnp")
+            .with_inner_size([1100.0, 750.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "dnp",
+        options,
+        Box::new(move |_cc| Ok(Box::new(app::DnpApp::new(files)))),
+    )
+    .map_err(|e| anyhow::anyhow!("failed to start dnp: {e}"))
+}
