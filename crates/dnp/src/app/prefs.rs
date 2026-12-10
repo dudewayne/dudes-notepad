@@ -63,6 +63,8 @@ impl DnpApp {
                 ui.heading("Editing");
                 ui.checkbox(&mut s.column_mode, "Column selection mode")
                     .on_hover_text("Plain drags and Shift+arrows select columns");
+                ui.checkbox(&mut s.word_wrap, "Word wrap")
+                    .on_hover_text("Wrap long lines at the window edge (View → Word Wrap, Alt+Z)");
                 ui.checkbox(&mut s.smart_highlight, "Highlight other occurrences of a selected word")
                     .on_hover_text("Whole words, ignoring case, in the visible lines");
 

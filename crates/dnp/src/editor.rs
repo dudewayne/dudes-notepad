@@ -37,6 +37,8 @@ pub struct EditorState {
     /// Other end of the selection (equals `cursor` when nothing is selected).
     pub anchor: usize,
     top_line: usize,
+    /// First visible screen row within `top_line` (word wrap).
+    top_sub: usize,
     scroll_x: f32,
     wheel_accum: f32,
     /// x position kept while moving up/down through shorter lines.
@@ -60,6 +62,10 @@ pub struct EditorState {
     /// Plain drags and Shift+arrows make column selections (for desktops
     /// where Alt+drag moves windows).
     pub column_mode: bool,
+    /// Wrap long lines at the window edge (set by the app).
+    pub word_wrap: bool,
+    /// Wrap width used last frame (for macro playback), if wrapping.
+    wrap_width: Option<f32>,
     /// Highlight other occurrences of a selected whole word (set by the app).
     pub smart_highlight: bool,
     /// The selected word and its compiled pattern, kept between frames.
@@ -85,6 +91,7 @@ impl Default for EditorState {
             cursor: 0,
             anchor: 0,
             top_line: 0,
+            top_sub: 0,
             scroll_x: 0.0,
             wheel_accum: 0.0,
             desired_x: None,
@@ -98,6 +105,8 @@ impl Default for EditorState {
             reveal: false,
             block: None,
             column_mode: false,
+            word_wrap: false,
+            wrap_width: None,
             smart_highlight: true,
             word_pattern: None,
             paste_requested: None,
@@ -147,6 +156,16 @@ impl EditorState {
         self.pending_top.unwrap_or(self.top_line)
     }
 
+    /// First visible screen row, as (line, row within the line).
+    fn top(&self) -> (usize, usize) {
+        (self.top_line, self.top_sub)
+    }
+
+    fn set_top(&mut self, (line, sub): (usize, usize)) {
+        self.top_line = line;
+        self.top_sub = sub;
+    }
+
     fn set_cursor(&mut self, pos: usize, extend: bool) {
         self.block = None;
         self.cursor = pos;
@@ -156,16 +175,69 @@ impl EditorState {
     }
 }
 
-/// One laid-out line: its galley plus a map from display characters back to
-/// byte offsets (tabs expand to several display chars).
+/// One laid-out screen row (a whole line, or part of a wrapped one): its
+/// galley plus a map from display characters back to byte offsets (tabs
+/// expand to several display chars).
 struct LineView {
     start: usize,
     galley: Arc<Galley>,
     /// Byte offset (relative to `start`) of each display char, plus one
-    /// trailing entry for the end of the line.
+    /// trailing entry for the end of the row.
     map: Vec<usize>,
+    /// The line goes on in the next row: a click past this row's end lands
+    /// before its last char, not on the next row's first.
+    open_end: bool,
+}
+
+/// A laid-out line: one row, or several when word wrap breaks it.
+struct LineRows {
+    start: usize,
     /// The line's content bytes (capped), for match highlighting.
     bytes: Vec<u8>,
+    rows: Vec<LineView>,
+}
+
+impl LineRows {
+    /// The row showing `pos`; a position at a row break is on the next row.
+    fn row_of(&self, pos: usize) -> usize {
+        self.rows
+            .partition_point(|r| r.start <= pos)
+            .saturating_sub(1)
+    }
+}
+
+/// Where the screen rows of a line start (display char indices; the
+/// first is 0). `xs[i]` is the x of char `i` and `xs[n]` the line's width;
+/// a row may only start where `split_ok`. Rows break after blanks when
+/// they can (blanks at a break may hang past the edge), else mid-word.
+fn wrap_starts(xs: &[f32], blank: &[bool], split_ok: &[bool], width: f32) -> Vec<usize> {
+    let n = xs.len() - 1;
+    let mut starts = vec![0];
+    let mut s = 0;
+    while xs[n] - xs[s] > width {
+        // Chars s..e fit; char e does not.
+        let mut e = s + 1;
+        while e < n && xs[e + 1] - xs[s] <= width {
+            e += 1;
+        }
+        let k = if blank[e] {
+            (e..n).find(|&k| !blank[k]).unwrap_or(n)
+        } else {
+            let fits = s + 1..=e;
+            fits.clone()
+                .rev()
+                .find(|&k| blank[k - 1] && split_ok[k])
+                .or_else(|| fits.rev().find(|&k| split_ok[k]))
+                .or_else(|| (e + 1..n).find(|&k| split_ok[k]))
+                .unwrap_or(n)
+        };
+        if k >= n {
+            break;
+        }
+        starts.push(k);
+        s = k;
+    }
+    starts
 }
 
 impl LineView {
@@ -184,7 +256,8 @@ impl LineView {
             .cursor_from_pos(vec2(x, self.galley.size().y / 2.0))
             .index
             .0;
-        self.start + self.map[idx.min(self.map.len() - 1)]
+        let last = self.map.len() - if self.open_end { 2 } else { 1 };
+        self.start + self.map[idx.min(last)]
     }
 
     fn end_x(&self) -> f32 {
@@ -201,6 +274,8 @@ struct Metrics {
     dark: bool,
     /// Syntax spans covering the visible lines (sorted).
     spans: Arc<[Span]>,
+    /// Row width to wrap lines at, if word wrap is on.
+    wrap: Option<f32>,
 }
 
 impl Metrics {
@@ -217,10 +292,11 @@ impl Metrics {
             text_color: ui.visuals().text_color(),
             dark: ui.visuals().dark_mode,
             spans: Arc::new([]),
+            wrap: None,
         }
     }
 
-    fn layout(&self, ui: &Ui, doc: &Document, line: usize) -> Option<LineView> {
+    fn layout(&self, ui: &Ui, doc: &Document, line: usize) -> Option<LineRows> {
         let range = doc.line_content(line)?;
         let truncated = range.len() > MAX_LINE_BYTES;
         let bytes = doc.slice(range.start..range.end.min(range.start + MAX_LINE_BYTES));
@@ -249,15 +325,125 @@ impl Metrics {
         if truncated {
             text.push_str(" …");
         }
+        let n = map.len() - 1;
         let galley = ui
             .painter()
-            .layout_job(self.colored(text, &map, range.start));
-        Some(LineView {
+            .layout_job(self.colored(text.clone(), &map, range.start));
+        let starts = match self.wrap {
+            Some(width) if galley.size().x > width => {
+                // x of each char, from the glyphs of the unwrapped layout.
+                let xs: Vec<f32> = match galley.rows.as_slice() {
+                    [row] if row.row.glyphs.len() >= n => (0..=n)
+                        .map(|i| {
+                            row.row
+                                .glyphs
+                                .get(i)
+                                .map_or(galley.size().x, |g| row.pos.x + g.pos.x)
+                        })
+                        .collect(),
+                    _ => (0..=n).map(|i| i as f32 * self.char_w).collect(),
+                };
+                let blank: Vec<bool> = text
+                    .chars()
+                    .take(n)
+                    .map(char::is_whitespace)
+                    .chain([false])
+                    .collect();
+                let split_ok: Vec<bool> = (0..=n)
+                    .map(|i| i == 0 || i == n || map[i] != map[i - 1])
+                    .collect();
+                wrap_starts(&xs, &blank, &split_ok, width)
+            }
+            _ => vec![0],
+        };
+        let rows = if starts.len() == 1 {
+            vec![LineView {
+                start: range.start,
+                galley,
+                map,
+                open_end: false,
+            }]
+        } else {
+            let chars: Vec<char> = text.chars().collect();
+            (0..starts.len())
+                .map(|k| {
+                    let (c0, last) = (starts[k], k + 1 == starts.len());
+                    let c1 = starts.get(k + 1).copied().unwrap_or(n);
+                    // The last row also gets the " …" of a truncated line.
+                    let t: String = chars[c0..if last { chars.len() } else { c1 }]
+                        .iter()
+                        .collect();
+                    let base = map[c0];
+                    let rmap: Vec<usize> = map[c0..=c1].iter().map(|o| o - base).collect();
+                    let galley =
+                        ui.painter()
+                            .layout_job(self.colored(t, &rmap, range.start + base));
+                    LineView {
+                        start: range.start + base,
+                        galley,
+                        map: rmap,
+                        open_end: !last,
+                    }
+                })
+                .collect()
+        };
+        Some(LineRows {
             start: range.start,
-            galley,
-            map,
             bytes,
+            rows,
         })
+    }
+
+    /// Screen rows of `line` (1 without word wrap).
+    fn rows_in(&self, ui: &Ui, doc: &Document, line: usize) -> usize {
+        match self.wrap {
+            None => 1,
+            Some(_) => self.layout(ui, doc, line).map_or(1, |l| l.rows.len()),
+        }
+    }
+
+    /// The screen row `delta` rows from `from` (line, row within line),
+    /// stopping at the document's ends; also how many rows it moved.
+    fn step(
+        &self,
+        ui: &Ui,
+        doc: &Document,
+        (mut line, mut sub): (usize, usize),
+        delta: i64,
+    ) -> ((usize, usize), i64) {
+        let last = doc.line_count().max(1) - 1;
+        if self.wrap.is_none() {
+            let to = (line as i64 + delta).clamp(0, last as i64) as usize;
+            return ((to, 0), to as i64 - line as i64);
+        }
+        let mut left = delta.unsigned_abs() as usize;
+        if delta >= 0 {
+            loop {
+                let n = self.rows_in(ui, doc, line);
+                if sub + left < n {
+                    return ((line, sub + left), delta);
+                }
+                if line >= last {
+                    let moved = delta - (sub + left - (n - 1)) as i64;
+                    return ((line, n - 1), moved);
+                }
+                left -= n - sub;
+                line += 1;
+                sub = 0;
+            }
+        } else {
+            loop {
+                if left <= sub {
+                    return ((line, sub - left), delta);
+                }
+                if line == 0 {
+                    return ((0, 0), delta + (left - sub) as i64);
+                }
+                left -= sub + 1;
+                line -= 1;
+                sub = self.rows_in(ui, doc, line) - 1;
+            }
+        }
     }
 }
 
@@ -376,12 +562,15 @@ pub fn show(
         pos2(rect.left() + numbers_w, rect.top()),
         pos2(gutter.right(), rect.bottom()),
     );
+    // Wrapped lines never need the horizontal scrollbar.
+    let wrap = st.word_wrap;
+    let hbar_h = if wrap { 0.0 } else { SCROLLBAR_W };
     let scrollbar = Rect::from_min_max(
         pos2(rect.right() - SCROLLBAR_W, rect.top()),
-        pos2(rect.right(), rect.bottom() - SCROLLBAR_W),
+        pos2(rect.right(), rect.bottom() - hbar_h),
     );
     let hscrollbar = Rect::from_min_max(
-        pos2(gutter.right(), rect.bottom() - SCROLLBAR_W),
+        pos2(gutter.right(), rect.bottom() - hbar_h),
         pos2(scrollbar.left(), rect.bottom()),
     );
     let text_rect = Rect::from_min_max(
@@ -389,15 +578,29 @@ pub fn show(
         pos2(scrollbar.left(), hscrollbar.top()),
     );
     let view_w = text_rect.width() - 2.0 * TEXT_PAD;
+    st.wrap_width = wrap.then_some(view_w.max(4.0 * m.char_w));
+    m.wrap = st.wrap_width;
+    if wrap {
+        st.scroll_x = 0.0;
+        st.block = None;
+    }
     if let Some(top) = st.pending_top
         && doc.is_ready()
     {
-        st.top_line = top;
+        st.set_top((top, 0));
         st.pending_top = None;
     }
     let rows = ((text_rect.height() / m.row_h).floor() as usize).max(1);
     st.rows = rows;
-    let max_top = line_count.saturating_sub(rows);
+    // The last scroll position: the end of the document at the bottom.
+    let max_top_pos = {
+        let last = line_count - 1;
+        let end = (last, m.rows_in(ui, doc, last) - 1);
+        m.step(ui, doc, end, 1 - rows as i64).0
+    };
+    let max_top = max_top_pos.0;
+    st.top_line = st.top_line.min(line_count - 1);
+    st.top_sub = st.top_sub.min(m.rows_in(ui, doc, st.top_line) - 1);
 
     // ----- focus -----------------------------------------------------------
     if st.want_focus || response.clicked() || response.drag_started() {
@@ -489,17 +692,30 @@ pub fn show(
             st.wheel_accum -= delta.y;
             let lines = (st.wheel_accum / m.row_h).trunc();
             st.wheel_accum -= lines * m.row_h;
-            st.top_line = (st.top_line as i64 + lines as i64).clamp(0, max_top as i64) as usize;
-            let max_x = (st.content_w - view_w).max(st.scroll_x);
-            st.scroll_x = (st.scroll_x - delta.x).clamp(0.0, max_x.max(0.0));
+            if lines != 0.0 {
+                let top = m.step(ui, doc, st.top(), lines as i64).0;
+                st.set_top(top.min(max_top_pos));
+            }
+            if !wrap {
+                let max_x = (st.content_w - view_w).max(st.scroll_x);
+                st.scroll_x = (st.scroll_x - delta.x).clamp(0.0, max_x.max(0.0));
+            }
         }
     }
 
+    // The screen row at height `y`, if the document reaches it.
+    let row_at = |doc: &Document, st: &EditorState, y: f32| -> ((usize, usize), bool) {
+        let row = ((y - text_rect.top()) / m.row_h).floor() as i64;
+        let (at, moved) = m.step(ui, doc, st.top(), row);
+        (at, moved == row)
+    };
     let pos_at = |doc: &Document, st: &EditorState, p: Pos2| -> usize {
-        let row = ((p.y - text_rect.top()) / m.row_h).floor();
-        let line = (st.top_line as f64 + row as f64).clamp(0.0, (line_count - 1) as f64) as usize;
+        let ((line, sub), _) = row_at(doc, st, p.y);
         match m.layout(ui, doc, line) {
-            Some(lv) => lv.pos_at_x(p.x - text_rect.left() - TEXT_PAD + st.scroll_x),
+            Some(lr) => {
+                let lv = &lr.rows[sub.min(lr.rows.len() - 1)];
+                lv.pos_at_x(p.x - text_rect.left() - TEXT_PAD + st.scroll_x)
+            }
             None => doc.len(),
         }
     };
@@ -521,7 +737,7 @@ pub fn show(
         )
     });
     if let Some(p) = pointer {
-        if pressed && uncovered && text_rect.contains(p) && (alt || st.column_mode) {
+        if pressed && uncovered && text_rect.contains(p) && (alt || st.column_mode) && !wrap {
             doc.break_undo_group();
             let at = line_col_at(p);
             match &mut st.block {
@@ -548,9 +764,9 @@ pub fn show(
             }
             column::sync_cursor(doc, st);
             if p.y < text_rect.top() {
-                st.top_line = st.top_line.saturating_sub(1);
+                st.set_top(m.step(ui, doc, st.top(), -1).0);
             } else if p.y > text_rect.bottom() {
-                st.top_line = (st.top_line + 1).min(max_top);
+                st.set_top(m.step(ui, doc, st.top(), 1).0.min(max_top_pos));
             }
             if p.y < text_rect.top() || p.y > text_rect.bottom() {
                 ui.ctx().request_repaint();
@@ -562,9 +778,7 @@ pub fn show(
             st.desired_x = None;
         } else if pressed && uncovered && marks.contains(p) {
             // Clicking the margin toggles a bookmark.
-            let row = ((p.y - text_rect.top()) / m.row_h).floor().max(0.0) as usize;
-            let line = st.top_line + row;
-            if line < line_count {
+            if let ((line, _), true) = row_at(doc, st, p.y) {
                 doc.toggle_bookmark(line);
             }
         } else if pressed && uncovered && gutter.contains(p) {
@@ -579,9 +793,9 @@ pub fn show(
             st.cursor = pos_at(doc, st, p);
             // Auto-scroll while dragging past the edges.
             if p.y < text_rect.top() {
-                st.top_line = st.top_line.saturating_sub(1);
+                st.set_top(m.step(ui, doc, st.top(), -1).0);
             } else if p.y > text_rect.bottom() {
-                st.top_line = (st.top_line + 1).min(max_top);
+                st.set_top(m.step(ui, doc, st.top(), 1).0.min(max_top_pos));
             }
             if p.y < text_rect.top() || p.y > text_rect.bottom() {
                 ui.ctx().request_repaint();
@@ -656,7 +870,8 @@ pub fn show(
             }
         });
         let frac = ((y - grab) / thumb_room).clamp(0.0, 1.0) as f64;
-        st.top_line = (frac * max_top as f64).round() as usize;
+        let line = (frac * max_top as f64).round() as usize;
+        st.set_top((line, 0).min(max_top_pos));
     } else {
         st.thumb_grab = None;
     }
@@ -674,7 +889,7 @@ pub fn show(
             sx / max_scroll_x * hroom
         }
     };
-    if let Some(p) = hsb.interact_pointer_pos() {
+    if let Some(p) = hsb.interact_pointer_pos().filter(|_| !wrap) {
         let x = p.x - hscrollbar.left();
         let grab = *st.hthumb_grab.get_or_insert_with(|| {
             let t = thumb_x(st.scroll_x);
@@ -691,22 +906,27 @@ pub fn show(
 
     // ----- keep cursor visible ---------------------------------------------
     let cursor_line = doc.line_of_offset(st.cursor);
-    let cursor_view = m.layout(ui, doc, cursor_line);
+    let cursor_rows = m.layout(ui, doc, cursor_line);
+    let cursor_sub = cursor_rows.as_ref().map_or(0, |l| l.row_of(st.cursor));
+    let cursor_row = (cursor_line, cursor_sub);
+    let below_screen = |st: &EditorState| cursor_row > m.step(ui, doc, st.top(), rows as i64 - 1).0;
     if st.reveal && doc.is_ready() {
         st.reveal = false;
         follow_cursor = true;
         // Jumps (search results, go to line) land mid-screen, like Notepad++.
-        if cursor_line < st.top_line || cursor_line >= st.top_line + rows {
-            st.top_line = cursor_line.saturating_sub(rows / 2);
+        if cursor_row < st.top() || below_screen(st) {
+            st.set_top(m.step(ui, doc, cursor_row, -((rows / 2) as i64)).0);
         }
     }
     if follow_cursor {
-        if cursor_line < st.top_line {
-            st.top_line = cursor_line;
-        } else if cursor_line >= st.top_line + rows {
-            st.top_line = cursor_line + 1 - rows;
+        if cursor_row < st.top() {
+            st.set_top(cursor_row);
+        } else if below_screen(st) {
+            st.set_top(m.step(ui, doc, cursor_row, 1 - rows as i64).0);
         }
-        if let Some(lv) = &cursor_view {
+        if let Some(lv) = cursor_rows.as_ref().map(|l| &l.rows[cursor_sub])
+            && !wrap
+        {
             let x = lv.x_of(st.cursor);
             let margin = 4.0 * m.char_w;
             let width = view_w;
@@ -717,7 +937,9 @@ pub fn show(
             }
         }
     }
-    st.top_line = st.top_line.min(max_top);
+    if st.top() > max_top_pos {
+        st.set_top(max_top_pos);
+    }
 
     // ----- paint -----------------------------------------------------------
     let v = ui.visuals();
@@ -740,7 +962,10 @@ pub fn show(
     let hover_mark = ui
         .input(|i| i.pointer.hover_pos())
         .filter(|p| uncovered && marks.contains(*p) && p.y >= text_rect.top())
-        .map(|p| st.top_line + ((p.y - text_rect.top()) / m.row_h) as usize);
+        .and_then(|p| match row_at(doc, st, p.y) {
+            ((line, _), true) => Some(line),
+            _ => None,
+        });
     let line_bg = v.extreme_bg_color.lerp_to_gamma(v.text_color(), 0.07);
     painter.rect_filled(text_rect, 0.0, v.extreme_bg_color);
     painter.rect_filled(gutter, 0.0, gutter_bg);
@@ -774,112 +999,131 @@ pub fn show(
         m.spans = syn.spans(doc, first..last);
     }
     let mut widest = 0.0_f32;
-    for row in 0..=rows {
-        let line = st.top_line + row;
-        let Some(lv) = m.layout(ui, doc, line) else {
+    let mut cursor_at = None;
+    let (mut line, mut sub) = st.top();
+    let mut row = 0;
+    'lines: while row <= rows {
+        let Some(lr) = m.layout(ui, doc, line) else {
             break;
         };
-        let y = text_rect.top() + row as f32 * m.row_h;
-        let row_rect =
-            Rect::from_min_size(pos2(text_rect.left(), y), vec2(text_rect.width(), m.row_h));
+        // Matches are found per line, then painted on the rows they cross.
+        let hits = |re: &Regex, skip_sel: bool| -> Vec<Range<usize>> {
+            re.find_iter(&lr.bytes)
+                .take(1000)
+                .map(|h| lr.start + h.start()..lr.start + h.end())
+                .filter(|h| !h.is_empty() && !(skip_sel && *h == sel))
+                .collect()
+        };
+        let word_hits = word_re.as_ref().map_or(Vec::new(), |re| hits(re, true));
+        let search_hits = highlight.map_or(Vec::new(), |re| hits(re, false));
+        let full = doc.line_range(line).unwrap_or(lr.start..lr.start);
+        let line_end_incl = doc.next_char(full.end).max(full.end + 1);
+        let n_rows = lr.rows.len();
+        for (k, lv) in lr.rows.iter().enumerate().skip(sub) {
+            if row > rows {
+                break 'lines;
+            }
+            let last = k + 1 == n_rows;
+            let row_end = lv.start + lv.map.last().copied().unwrap_or(0);
+            let y = text_rect.top() + row as f32 * m.row_h;
+            let row_rect =
+                Rect::from_min_size(pos2(text_rect.left(), y), vec2(text_rect.width(), m.row_h));
+            let span_rect = |a: usize, b: usize| {
+                Rect::from_min_max(
+                    pos2(text_x + lv.x_of(a.max(lv.start)), y),
+                    pos2(text_x + lv.x_of(b.min(row_end)), y + m.row_h),
+                )
+            };
 
-        if line == cursor_line && sel.is_empty() && st.block.is_none() {
-            text_painter.rect_filled(row_rect, 0.0, line_bg);
-        }
-        if let Some(b) = st.block
-            && b.lines().contains(&line)
-        {
-            let cols = b.cols();
-            let x0 = text_x + cols.start as f32 * m.char_w;
-            if cols.is_empty() {
-                let color = if focused {
-                    v.text_cursor.stroke.color
+            if line == cursor_line && sel.is_empty() && st.block.is_none() {
+                text_painter.rect_filled(row_rect, 0.0, line_bg);
+            }
+            if let Some(b) = st.block
+                && b.lines().contains(&line)
+            {
+                let cols = b.cols();
+                let x0 = text_x + cols.start as f32 * m.char_w;
+                if cols.is_empty() {
+                    let color = if focused {
+                        v.text_cursor.stroke.color
+                    } else {
+                        v.weak_text_color()
+                    };
+                    text_painter.line_segment(
+                        [pos2(x0, y + 1.0), pos2(x0, y + m.row_h - 1.0)],
+                        Stroke::new(2.0, color),
+                    );
+                } else {
+                    let x1 = text_x + cols.end as f32 * m.char_w;
+                    let r = Rect::from_min_max(pos2(x0, y), pos2(x1, y + m.row_h));
+                    text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
+                }
+            }
+            for (list, color) in [(&word_hits, word_color), (&search_hits, match_color)] {
+                for h in list
+                    .iter()
+                    .filter(|h| h.end > lv.start && h.start < row_end)
+                {
+                    text_painter.rect_filled(span_rect(h.start, h.end), 2.0, color);
+                }
+            }
+            // Selection, including a sliver for a selected line break.
+            let reach = if last { line_end_incl } else { row_end };
+            if sel.start < reach && sel.end > lv.start {
+                let mut r = span_rect(sel.start, sel.end);
+                if last && sel.end > full.end {
+                    r.max.x = text_x + lv.end_x() + m.char_w * 0.6;
+                } else if !last && sel.end >= row_end {
+                    r.max.x = text_x + lv.end_x();
+                }
+                text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
+            }
+            widest = widest.max(lv.end_x());
+            let gy = y + (m.row_h - lv.galley.size().y) / 2.0;
+            text_painter.galley(pos2(text_x, gy), lv.galley.clone(), m.text_color);
+            if (line, k) == cursor_row {
+                cursor_at = Some(pos2(text_x + lv.x_of(st.cursor), y));
+            }
+
+            // Number and bookmark on a line's first row only.
+            if k == 0 {
+                let num_color = if line == cursor_line {
+                    v.text_color()
                 } else {
                     v.weak_text_color()
                 };
-                text_painter.line_segment(
-                    [pos2(x0, y + 1.0), pos2(x0, y + m.row_h - 1.0)],
-                    Stroke::new(2.0, color),
-                );
-            } else {
-                let x1 = text_x + cols.end as f32 * m.char_w;
-                let r = Rect::from_min_max(pos2(x0, y), pos2(x1, y + m.row_h));
-                text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
-            }
-        }
-        if let Some(re) = &word_re {
-            for hit in re.find_iter(&lv.bytes).take(1000) {
-                let (a, b) = (lv.start + hit.start(), lv.start + hit.end());
-                if a == sel.start && b == sel.end {
-                    continue;
+                let mark_at = pos2(marks.center().x, y + m.row_h / 2.0);
+                let radius = (marks_w.min(m.row_h) * 0.3).max(2.0);
+                if doc.is_bookmarked(line) {
+                    painter.circle_filled(mark_at, radius, mark_color);
+                } else if hover_mark == Some(line) {
+                    painter.circle_stroke(mark_at, radius, Stroke::new(1.0, mark_color));
                 }
-                let r = Rect::from_min_max(
-                    pos2(text_x + lv.x_of(a), y),
-                    pos2(text_x + lv.x_of(b), y + m.row_h),
+                painter.text(
+                    pos2(marks.left() - TEXT_PAD, y + m.row_h / 2.0),
+                    Align2::RIGHT_CENTER,
+                    (line + 1).to_string(),
+                    m.font.clone(),
+                    num_color,
                 );
-                text_painter.rect_filled(r, 2.0, word_color);
             }
+            row += 1;
         }
-        if let Some(re) = highlight {
-            for hit in re.find_iter(&lv.bytes).take(1000).filter(|h| !h.is_empty()) {
-                let x0 = lv.x_of(lv.start + hit.start());
-                let x1 = lv.x_of(lv.start + hit.end());
-                let r = Rect::from_min_max(pos2(text_x + x0, y), pos2(text_x + x1, y + m.row_h));
-                text_painter.rect_filled(r, 2.0, match_color);
-            }
-        }
-        // Selection, including a sliver for a selected line break.
-        let full = doc.line_range(line).unwrap_or(lv.start..lv.start);
-        let line_end_incl = doc.next_char(full.end).max(full.end + 1);
-        if sel.start < line_end_incl && sel.end > lv.start {
-            let x0 = lv.x_of(sel.start.max(lv.start));
-            let x1 = if sel.end > full.end {
-                lv.end_x() + m.char_w * 0.6
-            } else {
-                lv.x_of(sel.end)
-            };
-            let r = Rect::from_min_max(pos2(text_x + x0, y), pos2(text_x + x1, y + m.row_h));
-            text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
-        }
-        widest = widest.max(lv.end_x());
-        let gy = y + (m.row_h - lv.galley.size().y) / 2.0;
-        text_painter.galley(pos2(text_x, gy), lv.galley.clone(), m.text_color);
-
-        let num_color = if line == cursor_line {
-            v.text_color()
-        } else {
-            v.weak_text_color()
-        };
-        let mark_at = pos2(marks.center().x, y + m.row_h / 2.0);
-        let radius = (marks_w.min(m.row_h) * 0.3).max(2.0);
-        if doc.is_bookmarked(line) {
-            painter.circle_filled(mark_at, radius, mark_color);
-        } else if hover_mark == Some(line) {
-            painter.circle_stroke(mark_at, radius, Stroke::new(1.0, mark_color));
-        }
-        painter.text(
-            pos2(marks.left() - TEXT_PAD, y + m.row_h / 2.0),
-            Align2::RIGHT_CENTER,
-            (line + 1).to_string(),
-            m.font.clone(),
-            num_color,
-        );
+        line += 1;
+        sub = 0;
     }
 
     // Cursor (steady, no blinking: keeps idle CPU at zero).
-    if (st.top_line..st.top_line + rows + 1).contains(&cursor_line)
-        && st.block.is_none()
-        && let Some(lv) = &cursor_view
+    if st.block.is_none()
+        && let Some(at) = cursor_at
     {
-        let x = text_x + lv.x_of(st.cursor);
-        let y = text_rect.top() + (cursor_line - st.top_line) as f32 * m.row_h;
         let color = if focused {
             v.text_cursor.stroke.color
         } else {
             v.weak_text_color()
         };
         text_painter.line_segment(
-            [pos2(x, y + 1.0), pos2(x, y + m.row_h - 1.0)],
+            [pos2(at.x, at.y + 1.0), pos2(at.x, at.y + m.row_h - 1.0)],
             Stroke::new(2.0, color),
         );
     }
@@ -906,7 +1150,7 @@ pub fn show(
         0.0,
         gutter_bg,
     );
-    if max_scroll_x > 0.0 {
+    if max_scroll_x > 0.0 && !wrap {
         let left = hscrollbar.left() + thumb_x(st.scroll_x);
         let thumb = Rect::from_min_size(
             pos2(left, hscrollbar.top() + 2.0),
@@ -1004,7 +1248,8 @@ fn is_recordable(ev: &Event) -> bool {
 /// Replays recorded macro events, as if typed. Returns false when the
 /// document refused an edit (read-only), so a repeat loop can stop.
 pub fn play(ui: &Ui, doc: &mut Document, st: &mut EditorState, events: &[Event]) -> bool {
-    let m = Metrics::new(ui, st.zoom);
+    let mut m = Metrics::new(ui, st.zoom);
+    m.wrap = st.wrap_width;
     doc.break_undo_group();
     for ev in events {
         handle_event(ui, doc, st, &m, ev, st.rows);
@@ -1071,7 +1316,9 @@ fn handle_key(
     mods: Modifiers,
     rows: usize,
 ) -> bool {
-    if let Some(d) = column::block_arrow(key, mods, st.column_mode) {
+    if let Some(d) = column::block_arrow(key, mods, st.column_mode)
+        && m.wrap.is_none()
+    {
         column::extend(doc, st, d);
         return true;
     }
@@ -1109,23 +1356,21 @@ fn handle_key(
             };
             st.set_cursor(to, shift);
         }
-        Key::ArrowUp if ctrl => {
-            st.top_line = st.top_line.saturating_sub(1);
-            moved = false;
-        }
-        Key::ArrowDown if ctrl => {
-            st.top_line += 1;
+        Key::ArrowUp | Key::ArrowDown if ctrl => {
+            let d = if key == Key::ArrowUp { -1 } else { 1 };
+            st.set_top(m.step(ui, doc, st.top(), d).0);
             moved = false;
         }
         Key::ArrowUp => move_vertical(ui, doc, st, m, -1, shift),
         Key::ArrowDown => move_vertical(ui, doc, st, m, 1, shift),
-        Key::PageUp => {
-            st.top_line = st.top_line.saturating_sub(rows);
-            move_vertical(ui, doc, st, m, -(rows as i64), shift);
-        }
-        Key::PageDown => {
-            st.top_line += rows;
-            move_vertical(ui, doc, st, m, rows as i64, shift);
+        Key::PageUp | Key::PageDown => {
+            let d = if key == Key::PageUp {
+                -(rows as i64)
+            } else {
+                rows as i64
+            };
+            st.set_top(m.step(ui, doc, st.top(), d).0);
+            move_vertical(ui, doc, st, m, d, shift);
         }
         Key::Home => {
             doc.break_undo_group();
@@ -1227,19 +1472,22 @@ fn move_vertical(
 ) {
     doc.break_undo_group();
     let line = doc.line_of_offset(st.cursor);
+    let here = m.layout(ui, doc, line);
+    let sub = here.as_ref().map_or(0, |l| l.row_of(st.cursor));
     let x = match st.desired_x {
         Some(x) => x,
-        None => m.layout(ui, doc, line).map_or(0.0, |lv| lv.x_of(st.cursor)),
+        None => here.map_or(0.0, |l| l.rows[sub].x_of(st.cursor)),
     };
-    let last = doc.line_count().saturating_sub(1) as i64;
-    let target = (line as i64 + delta).clamp(0, last) as usize;
-    let to = if target == line && delta < 0 {
+    // Moves by screen rows, so through the rows of a wrapped line too.
+    let ((target, tsub), moved) = m.step(ui, doc, (line, sub), delta);
+    let to = if moved == 0 && delta < 0 {
         0
-    } else if target == line && delta > 0 {
+    } else if moved == 0 && delta > 0 {
         doc.len()
     } else {
-        m.layout(ui, doc, target)
-            .map_or(st.cursor, |lv| lv.pos_at_x(x))
+        m.layout(ui, doc, target).map_or(st.cursor, |l| {
+            l.rows[tsub.min(l.rows.len() - 1)].pos_at_x(x)
+        })
     };
     st.set_cursor(to, extend);
     st.desired_x = Some(x);
@@ -1314,6 +1562,51 @@ fn normalize_newlines(text: &str, ending: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Row starts for `text` in a monospace font, `width` chars wide; `#`
+    /// stands for a tab's extra display chars (no break before them).
+    fn rows_of(text: &str, width: usize) -> Vec<String> {
+        let chars: Vec<char> = text.chars().collect();
+        let n = chars.len();
+        let xs: Vec<f32> = (0..=n).map(|i| i as f32).collect();
+        let blank: Vec<bool> = chars
+            .iter()
+            .map(|&c| c == ' ' || c == '#')
+            .chain([false])
+            .collect();
+        let split_ok: Vec<bool> = (0..=n)
+            .map(|i| i == 0 || i == n || chars[i] != '#')
+            .collect();
+        let starts = wrap_starts(&xs, &blank, &split_ok, width as f32);
+        let mut ends = starts[1..].to_vec();
+        ends.push(n);
+        starts
+            .iter()
+            .zip(ends)
+            .map(|(&a, b)| chars[a..b].iter().collect())
+            .collect()
+    }
+
+    #[test]
+    fn word_wrap_breaks() {
+        // Fits: one row.
+        assert_eq!(rows_of("short line", 10), ["short line"]);
+        // Breaks after blanks; a blank at the edge hangs.
+        assert_eq!(
+            rows_of("the quick brown fox jumps", 10),
+            ["the quick ", "brown fox ", "jumps"]
+        );
+        assert_eq!(rows_of("aaaa bbbb   cccc", 9), ["aaaa bbbb   ", "cccc"]);
+        // A word longer than a row breaks mid-word.
+        assert_eq!(rows_of("abcdefghijklmnop", 6), ["abcdef", "ghijkl", "mnop"]);
+        assert_eq!(rows_of("ab abcdefghij", 6), ["ab ", "abcdef", "ghij"]);
+        // Never inside a tab's display chars.
+        assert_eq!(rows_of("abcd ###x yz", 6), ["abcd ###", "x yz"]);
+        assert_eq!(rows_of("ab ###cdefgh", 6), ["ab ###", "cdefgh"]);
+        assert_eq!(rows_of("abcde ###xy", 7), ["abcde ###", "xy"]);
+        // Narrower than one char: one char per row.
+        assert_eq!(rows_of("abc", 0), ["a", "b", "c"]);
+    }
 
     #[test]
     fn newline_normalisation() {

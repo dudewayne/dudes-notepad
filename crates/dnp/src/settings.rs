@@ -25,6 +25,8 @@ pub struct Settings {
     pub auto_reload: bool,
     /// Plain drags and Shift+arrows select columns.
     pub column_mode: bool,
+    /// Long lines wrap at the window edge.
+    pub word_wrap: bool,
     /// Selecting a whole word highlights its other occurrences.
     pub smart_highlight: bool,
     /// The last recorded macro, as RON text: should a newer egui change its
@@ -60,6 +62,7 @@ impl Default for Settings {
             session_active: 0,
             auto_reload: false,
             column_mode: false,
+            word_wrap: false,
             smart_highlight: true,
             last_macro: String::new(),
             languages: Vec::new(),

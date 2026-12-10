@@ -654,6 +654,14 @@ impl DnpApp {
         if pressed(cmd(Key::Num0)) {
             self.settings.zoom = ZOOM_DEFAULT;
         }
+        if pressed(KeyboardShortcut::new(Modifiers::ALT, Key::Z)) {
+            self.settings.word_wrap = !self.settings.word_wrap;
+            // The key also arrives as typed text: keep it out of the file.
+            ui.input_mut(|i| {
+                i.events
+                    .retain(|e| !matches!(e, egui::Event::Text(t) if t.eq_ignore_ascii_case("z")))
+            });
+        }
         if pressed(cmd(Key::F2)) {
             self.toggle_bookmark();
         }
@@ -768,6 +776,9 @@ impl DnpApp {
                 });
             });
             ui.menu_button("View", |ui| {
+                ui.checkbox(&mut self.settings.word_wrap, "Word Wrap   Alt+Z")
+                    .on_hover_text("Wrap long lines at the window edge");
+                ui.separator();
                 if item(ui, "Zoom In", "Ctrl++ / Ctrl+Wheel Up") {
                     self.settings.zoom_by(1);
                 }
@@ -1122,6 +1133,7 @@ impl eframe::App for DnpApp {
         let tab = &mut self.tabs[self.active];
         tab.view.column_mode = self.settings.column_mode;
         tab.view.smart_highlight = self.settings.smart_highlight;
+        tab.view.word_wrap = self.settings.word_wrap;
         tab.view.zoom = f32::from(self.settings.zoom) / 100.0;
         tab.refresh_syntax();
         if let Some(syntax) = &mut tab.syntax {
