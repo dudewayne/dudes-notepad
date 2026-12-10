@@ -247,31 +247,42 @@ impl Metrics {
     /// `text` with syntax colours; `map[i]` is the byte offset (relative
     /// to `start`) of the i-th char.
     fn colored(&self, text: String, map: &[usize], start: usize) -> egui::text::LayoutJob {
-        let format = |color| egui::TextFormat::simple(self.font.clone(), color);
+        let format = |kind: Option<Kind>| {
+            let Some(kind) = kind else {
+                return egui::TextFormat::simple(self.font.clone(), self.text_color);
+            };
+            let color = kind_color(kind, self.dark);
+            let mut f = egui::TextFormat::simple(self.font.clone(), color);
+            f.italics = kind == Kind::Emphasis;
+            if kind == Kind::Link {
+                f.underline = egui::Stroke::new(1.0, color);
+            }
+            f
+        };
         let mut job = egui::text::LayoutJob::default();
         let first = self.spans.partition_point(|s| s.range.end <= start);
         let mut spans = self.spans[first..].iter().peekable();
-        let (mut run_start, mut run_color) = (0, self.text_color);
+        let (mut run_start, mut run_kind) = (0, None);
         for (i, (at, _)) in text.char_indices().enumerate() {
-            let color = match map.get(i) {
+            let kind = match map.get(i) {
                 Some(&off) => {
                     let pos = start + off;
                     while spans.next_if(|s| s.range.end <= pos).is_some() {}
                     match spans.peek() {
-                        Some(s) if s.range.start <= pos => kind_color(s.kind, self.dark),
-                        _ => self.text_color,
+                        Some(s) if s.range.start <= pos => Some(s.kind),
+                        _ => None,
                     }
                 }
-                None => self.text_color, // the " …" of a truncated line
+                None => None, // the " …" of a truncated line
             };
-            if color != run_color {
+            if kind != run_kind {
                 if at > run_start {
-                    job.append(&text[run_start..at], 0.0, format(run_color));
+                    job.append(&text[run_start..at], 0.0, format(run_kind));
                 }
-                (run_start, run_color) = (at, color);
+                (run_start, run_kind) = (at, kind);
             }
         }
-        job.append(&text[run_start..], 0.0, format(run_color));
+        job.append(&text[run_start..], 0.0, format(run_kind));
         job
     }
 }
@@ -293,6 +304,10 @@ fn kind_color(kind: Kind, dark: bool) -> Color32 {
         Kind::Punctuation => ((150, 150, 150), (110, 110, 110)),
         Kind::Tag => ((86, 156, 214), (128, 0, 0)),
         Kind::Attribute => ((156, 220, 254), (200, 0, 0)),
+        Kind::Heading => ((86, 156, 214), (0, 0, 160)),
+        Kind::Emphasis => ((212, 212, 212), (40, 40, 40)),
+        Kind::Strong => ((255, 255, 255), (0, 0, 0)),
+        Kind::Link => ((79, 193, 255), (0, 102, 204)),
     };
     let (r, g, b) = if dark { d } else { l };
     Color32::from_rgb(r, g, b)

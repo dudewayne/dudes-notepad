@@ -6,14 +6,19 @@
 //!   are applied to the old tree, so only the edited part is re-parsed.
 //! - [`Syntax::spans`] runs the highlight query on just the visible byte
 //!   range, so the cost per frame does not depend on the file size.
+//! - Languages embedded in others (JavaScript in HTML, code blocks and
+//!   inline markup in Markdown, macro bodies in Rust) are found with the
+//!   grammar's injection query after each parse. Each region gets a tree
+//!   of its own, parsed in the same background job, whose highlights are
+//!   painted over the outer ones.
 //!
-//! Files over [`MAX_SIZE`] are not highlighted at all.
+//! Files over [`Lang::max_size`] are not highlighted at all.
 
 use std::cmp::Reverse;
 use std::ops::{ControlFlow, Range};
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use dnp_core::job::{Job, JobStatus};
 use dnp_core::piece_table::Snapshot;
@@ -26,8 +31,14 @@ use tree_sitter::{
 /// Larger documents are shown as plain text.
 /// (A parse tree takes roughly 40-50 bytes of memory per byte of source.)
 pub const MAX_SIZE: usize = 4 * 1024 * 1024;
+/// Markdown parses far slower (about 0.4 s per MiB, edits included).
+const MAX_SIZE_MARKDOWN: usize = 1024 * 1024;
 /// Longest node text given to query predicates like `#match?`.
 const MAX_PREDICATE_TEXT: usize = 64 * 1024;
+/// How deep injections nest (Markdown → inline → HTML → JavaScript).
+const MAX_DEPTH: u8 = 3;
+/// Most embedded regions parsed per document.
+const MAX_LAYERS: usize = 50_000;
 
 /// What a highlighted span is; the GUI maps each kind to a colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,6 +57,11 @@ pub enum Kind {
     Tag,
     Attribute,
     Builtin,
+    /// Markup: headings, emphasis, bold text and links.
+    Heading,
+    Emphasis,
+    Strong,
+    Link,
 }
 
 impl Kind {
@@ -74,6 +90,11 @@ impl Kind {
             ("punctuation", _) | ("delimiter", _) => Kind::Punctuation,
             ("tag", _) => Kind::Tag,
             ("attribute", _) => Kind::Attribute,
+            ("text", "title") | ("markup", "heading") => Kind::Heading,
+            ("text", "emphasis") | ("markup", "italic") => Kind::Emphasis,
+            ("text", "strong") | ("markup", "strong") => Kind::Strong,
+            ("text", "uri" | "reference") | ("markup", "link") => Kind::Link,
+            ("text", "literal") | ("markup", "raw") => Kind::String,
             _ => return None,
         })
     }
@@ -96,6 +117,10 @@ pub struct Lang {
     /// Highlight queries, most specific first.
     queries: fn() -> Vec<&'static str>,
     compiled: OnceLock<Result<Arc<Highlights>, String>>,
+    /// Query finding embedded languages ("" if none).
+    injections: &'static str,
+    max_size: usize,
+    compiled_injections: OnceLock<Result<Option<Arc<Injections>>, String>>,
 }
 
 impl std::fmt::Debug for Lang {
@@ -110,25 +135,95 @@ impl PartialEq for Lang {
     }
 }
 
+/// What a capture does to the text it covers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Paint {
+    Skip,
+    /// `@none`: undo outer colours (e.g. the contents of a code block).
+    Clear,
+    Set(Kind),
+}
+
 struct Highlights {
     query: Query,
-    /// Kind of each capture index.
-    kinds: Vec<Option<Kind>>,
+    /// What each capture index paints.
+    paints: Vec<Paint>,
+}
+
+struct Injections {
+    query: Query,
+    content: Option<u32>,
+    language: Option<u32>,
+    /// Per pattern: a language fixed by `#set! injection.language`.
+    fixed: Vec<Option<&'static Lang>>,
+    /// Per pattern: `#set! injection.combined` (all regions in one tree).
+    combined: Vec<bool>,
 }
 
 impl Lang {
+    /// Larger documents in this language are not highlighted.
+    pub fn max_size(&self) -> usize {
+        self.max_size
+    }
+
     /// The compiled highlight query (compiled once, on first use).
     fn highlights(&self) -> Result<Arc<Highlights>, String> {
         self.compiled
             .get_or_init(|| {
                 let source = (self.queries)().join("\n");
                 let query = Query::new(&(self.language)(), &source).map_err(|e| e.to_string())?;
-                let kinds = query
+                let paints = query
                     .capture_names()
                     .iter()
-                    .map(|n| Kind::from_capture(n))
+                    .map(|&n| match Kind::from_capture(n) {
+                        _ if n == "none" => Paint::Clear,
+                        Some(k) => Paint::Set(k),
+                        None => Paint::Skip,
+                    })
                     .collect();
-                Ok(Arc::new(Highlights { query, kinds }))
+                Ok(Arc::new(Highlights { query, paints }))
+            })
+            .clone()
+    }
+
+    /// Whether an injection pattern combines regions into one tree: such
+    /// layers are rebuilt from the whole document after each edit.
+    fn has_combined(&self) -> Result<bool, String> {
+        Ok(self
+            .injections()?
+            .is_some_and(|i| i.combined.iter().any(|&c| c)))
+    }
+
+    /// The compiled injection query, if the language has one.
+    fn injections(&self) -> Result<Option<Arc<Injections>>, String> {
+        self.compiled_injections
+            .get_or_init(|| {
+                if self.injections.is_empty() {
+                    return Ok(None);
+                }
+                let query = Query::new(&(self.language)(), self.injections)
+                    .map_err(|e| format!("{} injections: {e}", self.name))?;
+                let n = query.pattern_count();
+                let setting = |i: usize, key: &str| {
+                    query
+                        .property_settings(i)
+                        .iter()
+                        .find(|p| &*p.key == key)
+                        .map(|p| p.value.as_deref().unwrap_or_default().to_owned())
+                };
+                let fixed = (0..n)
+                    .map(|i| setting(i, "injection.language").and_then(|l| by_injection_name(&l)))
+                    .collect();
+                let combined = (0..n)
+                    .map(|i| setting(i, "injection.combined").is_some())
+                    .collect();
+                Ok(Some(Arc::new(Injections {
+                    content: query.capture_index_for_name("injection.content"),
+                    language: query.capture_index_for_name("injection.language"),
+                    fixed,
+                    combined,
+                    query,
+                })))
             })
             .clone()
     }
@@ -136,6 +231,12 @@ impl Lang {
 
 macro_rules! lang {
     ($name:expr, [$($ext:expr),*], [$($file:expr),*], $language:expr, [$($query:expr),+]) => {
+        lang!($name, [$($ext),*], [$($file),*], $language, [$($query),+], "")
+    };
+    ($name:expr, [$($ext:expr),*], [$($file:expr),*], $language:expr, [$($query:expr),+], $inj:expr) => {
+        lang!($name, [$($ext),*], [$($file),*], $language, [$($query),+], $inj, MAX_SIZE)
+    };
+    ($name:expr, [$($ext:expr),*], [$($file:expr),*], $language:expr, [$($query:expr),+], $inj:expr, $max:expr) => {
         Lang {
             name: $name,
             extensions: &[$($ext),*],
@@ -143,12 +244,15 @@ macro_rules! lang {
             language: || $language.into(),
             queries: || vec![$($query),+],
             compiled: OnceLock::new(),
+            injections: $inj,
+            compiled_injections: OnceLock::new(),
+            max_size: $max,
         }
     };
 }
 
 /// Every supported language, in menu order.
-pub static LANGS: [Lang; 16] = [
+pub static LANGS: [Lang; 17] = [
     lang!(
         "Bash",
         ["sh", "bash", "ksh"],
@@ -200,7 +304,8 @@ pub static LANGS: [Lang; 16] = [
         ["html", "htm", "xhtml"],
         [],
         tree_sitter_html::LANGUAGE,
-        [tree_sitter_html::HIGHLIGHTS_QUERY]
+        [tree_sitter_html::HIGHLIGHTS_QUERY],
+        tree_sitter_html::INJECTIONS_QUERY
     ),
     lang!(
         "Java",
@@ -217,7 +322,8 @@ pub static LANGS: [Lang; 16] = [
         [
             tree_sitter_javascript::HIGHLIGHT_QUERY,
             tree_sitter_javascript::JSX_HIGHLIGHT_QUERY
-        ]
+        ],
+        tree_sitter_javascript::INJECTIONS_QUERY
     ),
     lang!(
         "JSON",
@@ -225,6 +331,15 @@ pub static LANGS: [Lang; 16] = [
         [".prettierrc", ".eslintrc"],
         tree_sitter_json::LANGUAGE,
         [tree_sitter_json::HIGHLIGHTS_QUERY]
+    ),
+    lang!(
+        "Markdown",
+        ["md", "markdown", "mdown", "mkd", "mkdn"],
+        [],
+        tree_sitter_md::LANGUAGE,
+        [tree_sitter_md::HIGHLIGHT_QUERY_BLOCK],
+        tree_sitter_md::INJECTION_QUERY_BLOCK,
+        MAX_SIZE_MARKDOWN
     ),
     lang!(
         "Python",
@@ -238,7 +353,8 @@ pub static LANGS: [Lang; 16] = [
         ["rs"],
         [],
         tree_sitter_rust::LANGUAGE,
-        [tree_sitter_rust::HIGHLIGHTS_QUERY]
+        [tree_sitter_rust::HIGHLIGHTS_QUERY],
+        tree_sitter_rust::INJECTIONS_QUERY
     ),
     lang!(
         "TOML",
@@ -286,8 +402,46 @@ pub static LANGS: [Lang; 16] = [
     ),
 ];
 
+/// Inline Markdown (emphasis, links, code spans) inside Markdown blocks;
+/// only ever embedded, so not in the menu.
+static MARKDOWN_INLINE: Lang = lang!(
+    "Markdown inline",
+    [],
+    [],
+    tree_sitter_md::INLINE_LANGUAGE,
+    [tree_sitter_md::HIGHLIGHT_QUERY_INLINE],
+    tree_sitter_md::INJECTION_QUERY_INLINE
+);
+
 pub fn by_name(name: &str) -> Option<&'static Lang> {
     LANGS.iter().find(|l| l.name == name)
+}
+
+/// The language an injection asks for: a name from a query, or the info
+/// string of a Markdown code block (```` ```py ````).
+fn by_injection_name(name: &str) -> Option<&'static Lang> {
+    let name = name.trim().to_ascii_lowercase();
+    let canonical = match name.as_str() {
+        "markdown_inline" => return Some(&MARKDOWN_INLINE),
+        "js" | "javascript" | "jsx" | "node" | "mjs" | "cjs" => "JavaScript",
+        "ts" | "typescript" => "TypeScript",
+        "py" | "python" | "python3" => "Python",
+        "rs" | "rust" => "Rust",
+        "sh" | "bash" | "shell" | "zsh" | "ksh" => "Bash",
+        "c++" | "cpp" | "cxx" | "cc" | "hpp" => "C++",
+        "golang" | "go" => "Go",
+        "yml" | "yaml" => "YAML",
+        "md" | "markdown" => "Markdown",
+        "htm" | "html" | "xhtml" => "HTML",
+        "svg" | "xml" => "XML",
+        "jsonc" | "json" => "JSON",
+        other => {
+            return LANGS
+                .iter()
+                .find(|l| l.name.eq_ignore_ascii_case(other) || l.extensions.contains(&other));
+        }
+    };
+    by_name(canonical)
 }
 
 /// Picks a language from the file name, else from a `#!` first line.
@@ -340,12 +494,88 @@ fn input_edit(c: &TextChange) -> InputEdit {
     }
 }
 
+/// An embedded language's own tree, over one region of the document (or
+/// several, for a combined injection).
+#[derive(Clone)]
+struct Layer {
+    lang: &'static Lang,
+    depth: u8,
+    /// Bytes the layer covers, kept in step with edits until re-parsed.
+    range: Range<usize>,
+    /// Shared with the parse job, so starting one copies no trees.
+    tree: Arc<Mutex<LayerTree>>,
+}
+
+struct LayerTree {
+    tree: Tree,
+    /// How much of the edit log the tree has applied: edits reach a tree
+    /// only when it is painted or reused, not on every keystroke.
+    seen: usize,
+}
+
+impl LayerTree {
+    fn new(tree: Tree) -> Arc<Mutex<Self>> {
+        Arc::new(Mutex::new(Self { tree, seen: 0 }))
+    }
+
+    fn catch_up(&mut self, log: &[InputEdit]) {
+        for edit in &log[self.seen.min(log.len())..] {
+            self.tree.edit(edit);
+        }
+        self.seen = log.len();
+    }
+}
+
+impl Layer {
+    fn lock(&self) -> std::sync::MutexGuard<'_, LayerTree> {
+        self.tree
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// What a parse job hands back: the main tree and the embedded ones.
+struct Parsed {
+    tree: Tree,
+    /// Sorted by `range.start`.
+    layers: Vec<Layer>,
+    /// How many layers were parsed anew (the rest were kept).
+    fresh: usize,
+}
+
+/// Moves `r` along with an edit (exact outside the edit, approximate in it).
+fn shift(r: &mut Range<usize>, e: &InputEdit) {
+    let moved = |at: usize| {
+        if at >= e.old_end_byte {
+            at - e.old_end_byte + e.new_end_byte
+        } else {
+            at.min(e.new_end_byte)
+        }
+    };
+    if r.end <= e.start_byte {
+        return;
+    }
+    if r.start >= e.start_byte {
+        r.start = moved(r.start);
+    }
+    r.end = moved(r.end).max(r.start);
+}
+
 /// The parse tree of one document, kept up to date in the background.
 pub struct Syntax {
     lang: &'static Lang,
     /// Matches the current text, possibly via edits not yet re-parsed.
     tree: Option<Tree>,
-    job: Option<Job<Result<Tree, String>>>,
+    layers: Vec<Layer>,
+    /// Bytes edited since `layers` were parsed: layers elsewhere are kept.
+    touched: Vec<Range<usize>>,
+    /// Edits since `layers` were parsed (see [`Layer::seen`]).
+    edit_log: Vec<InputEdit>,
+    /// Layers parsed anew by the last job.
+    fresh: usize,
+    /// The longest single-region layer, to bound the search in `spans`.
+    longest_layer: usize,
+    job: Option<Job<Result<Parsed, String>>>,
     /// Edits made after the running job took its snapshot.
     since_job: Vec<InputEdit>,
     dirty: bool,
@@ -366,6 +596,11 @@ impl Syntax {
         Self {
             lang,
             tree: None,
+            layers: Vec::new(),
+            touched: Vec::new(),
+            edit_log: Vec::new(),
+            fresh: 0,
+            longest_layer: 0,
             job: None,
             since_job: Vec::new(),
             dirty: true,
@@ -389,16 +624,28 @@ impl Syntax {
         self.error.as_deref()
     }
 
+    fn apply_edit(&mut self, edit: &InputEdit) {
+        if let Some(tree) = &mut self.tree {
+            tree.edit(edit);
+            self.generation += 1;
+        }
+        for layer in &mut self.layers {
+            shift(&mut layer.range, edit);
+        }
+        self.edit_log.push(*edit);
+        for r in &mut self.touched {
+            shift(r, edit);
+        }
+        self.touched.push(edit.start_byte..edit.new_end_byte);
+    }
+
     /// Absorbs the document's changes, picks up a finished parse and starts
     /// the next one when needed. Cheap; call every frame. `on_done` runs on
     /// the worker thread when a parse finishes (e.g. to request a repaint).
     pub fn update(&mut self, doc: &mut Document, on_done: impl FnOnce() + Send + 'static) {
         for change in doc.take_changes() {
             let edit = input_edit(&change);
-            if let Some(tree) = &mut self.tree {
-                tree.edit(&edit);
-                self.generation += 1;
-            }
+            self.apply_edit(&edit);
             if self.job.is_some() {
                 self.since_job.push(edit);
             } else {
@@ -408,12 +655,20 @@ impl Syntax {
         if let Some(job) = &self.job {
             match job.poll() {
                 JobStatus::Running => {}
-                JobStatus::Done(Ok(mut tree)) => {
-                    for edit in self.since_job.drain(..) {
-                        tree.edit(&edit);
+                JobStatus::Done(Ok(parsed)) => {
+                    self.tree = Some(parsed.tree);
+                    self.layers = parsed.layers;
+                    self.fresh = parsed.fresh;
+                    // Only edits made since the job started count now.
+                    self.touched.clear();
+                    self.edit_log.clear();
+                    let edits = std::mem::take(&mut self.since_job);
+                    for edit in &edits {
+                        self.apply_edit(edit);
                         self.dirty = true;
                     }
-                    self.tree = Some(tree);
+                    self.longest_layer =
+                        self.layers.iter().map(|l| l.range.len()).max().unwrap_or(0);
                     self.generation += 1;
                     self.job = None;
                 }
@@ -432,9 +687,19 @@ impl Syntax {
             self.since_job.clear();
             let lang = self.lang;
             let old = self.tree.clone();
+            let old_layers = self.layers.clone(); // cheap: trees are shared
+            let log = self.edit_log.clone();
+            let touched = merged(std::mem::take(&mut self.touched));
             let snap = doc.snapshot();
             self.job = Some(Job::spawn(0, on_done, move |cancel, _| {
-                parse(lang, &snap, old.as_ref(), cancel)
+                let reuse = Reuse {
+                    layers: &old_layers,
+                    touched: &touched,
+                    log: &log,
+                    budget: std::cell::Cell::new(MAX_LAYERS),
+                    fresh: std::cell::Cell::new(0),
+                };
+                parse(lang, &snap, old.as_ref(), &reuse, cancel)
             }));
         }
     }
@@ -448,9 +713,39 @@ impl Syntax {
         {
             return Arc::clone(spans);
         }
+        let len = doc.len();
+        let range = range.start.min(len)..range.end.min(len);
         let spans: Arc<[Span]> = match (&self.tree, self.lang.highlights()) {
-            (Some(tree), Ok(hl)) => {
-                query_spans(&mut self.cursor, tree, &hl, doc, range.clone()).into()
+            (Some(tree), Ok(hl)) if !range.is_empty() => {
+                let mut paints = vec![None; range.len()];
+                paint(&mut self.cursor, tree, &hl, doc, range.clone(), &mut paints);
+                // Layers overlapping the range: they start before its end,
+                // and no earlier than the longest layer allows.
+                let from = range.start.saturating_sub(self.longest_layer);
+                let first = self.layers.partition_point(|l| l.range.start < from);
+                let last = self.layers.partition_point(|l| l.range.start < range.end);
+                let mut visible: Vec<&Layer> = self.layers[first..last]
+                    .iter()
+                    .filter(|l| l.range.end > range.start)
+                    .collect();
+                visible.sort_by_key(|l| l.depth); // inner languages paint last
+                for layer in visible {
+                    if let Ok(hl) = layer.lang.highlights() {
+                        let r = range.start.max(layer.range.start)..range.end.min(layer.range.end);
+                        let at = r.start - range.start;
+                        let mut lt = layer.lock();
+                        lt.catch_up(&self.edit_log);
+                        paint(
+                            &mut self.cursor,
+                            &lt.tree,
+                            &hl,
+                            doc,
+                            r.clone(),
+                            &mut paints[at..at + r.len()],
+                        );
+                    }
+                }
+                to_spans(&paints, range.start).into()
             }
             _ => Arc::new([]),
         };
@@ -467,18 +762,21 @@ impl Drop for Syntax {
     }
 }
 
-fn parse(
+/// Parses with `parser` over `ranges` only (all of it if empty).
+fn parse_ranges(
+    parser: &mut Parser,
     lang: &Lang,
     snap: &Snapshot,
+    ranges: &[tree_sitter::Range],
     old: Option<&Tree>,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<Tree, String> {
-    // Compile the query here, off the UI thread, before it is first needed.
-    lang.highlights()?;
-    let mut parser = Parser::new();
     parser
         .set_language(&(lang.language)())
         .map_err(|e| e.to_string())?;
+    parser
+        .set_included_ranges(ranges)
+        .map_err(|_| "bad injection ranges".to_owned())?;
     let mut progress = |_: &tree_sitter::ParseState| {
         if cancel.load(Ordering::Relaxed) {
             ControlFlow::Break(())
@@ -492,18 +790,297 @@ fn parse(
         .ok_or_else(|| "parsing was cancelled".to_owned())
 }
 
-fn query_spans(
+/// Sorts and joins overlapping or adjacent ranges.
+fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|r| r.start);
+    let mut out: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for r in ranges {
+        match out.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => out.push(r),
+        }
+    }
+    out
+}
+
+/// The layers of the previous parse, and what was edited since.
+struct Reuse<'a> {
+    /// Sorted by `range.start`.
+    layers: &'a [Layer],
+    /// Sorted, disjoint.
+    touched: &'a [Range<usize>],
+    /// Edits the old layers' trees may not have applied yet.
+    log: &'a [InputEdit],
+    /// How many more layers may be added.
+    budget: std::cell::Cell<usize>,
+    /// Layers parsed anew.
+    fresh: std::cell::Cell<usize>,
+}
+
+impl Reuse<'_> {
+    /// Whether an edit touched `r` (or its edges).
+    fn touches(&self, r: &Range<usize>) -> bool {
+        let i = self.touched.partition_point(|t| t.end < r.start);
+        self.touched.get(i).is_some_and(|t| t.start <= r.end)
+    }
+
+    /// The old layer for this region, if it can be kept as it is.
+    fn find(&self, lang: &Lang, depth: u8, span: &Range<usize>) -> Option<&Layer> {
+        if self.touches(span) {
+            return None;
+        }
+        let i = self.layers.partition_point(|l| l.range.start < span.start);
+        self.layers[i..]
+            .iter()
+            .take_while(|l| l.range.start == span.start)
+            .find(|l| l.lang == lang && l.depth == depth && l.range == *span)
+    }
+
+    /// An old layer, brought up to date, for the new result (which starts
+    /// a new edit log).
+    fn keep(&self, layer: &Layer) -> Layer {
+        let mut lt = layer.lock();
+        lt.catch_up(self.log);
+        Layer {
+            tree: LayerTree::new(lt.tree.clone()),
+            range: layer.range.clone(),
+            ..*layer
+        }
+    }
+
+    /// Takes one layer from the budget; false once it is spent.
+    fn spend(&self) -> bool {
+        let left = self.budget.get();
+        self.budget.set(left.saturating_sub(1));
+        left > 0
+    }
+
+    /// Old layers nested in `span` below `depth`.
+    fn nested(&self, depth: u8, span: &Range<usize>) -> impl Iterator<Item = &Layer> {
+        let i = self.layers.partition_point(|l| l.range.start < span.start);
+        self.layers[i..]
+            .iter()
+            .take_while(move |l| l.range.start < span.end)
+            .filter(move |l| l.depth > depth && l.range.end <= span.end)
+    }
+}
+
+fn parse(
+    lang: &'static Lang,
+    snap: &Snapshot,
+    old: Option<&Tree>,
+    reuse: &Reuse,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Parsed, String> {
+    // Compile the query here, off the UI thread, before it is first needed.
+    lang.highlights()?;
+    let mut parser = Parser::new();
+    let tree = parse_ranges(&mut parser, lang, snap, &[], old, cancel)?;
+    let mut layers = Vec::new();
+    // After an edit, only look for embedded regions where the text or the
+    // tree changed; everywhere else the old layers stay as they are.
+    let dirty = old.map(|old| {
+        let mut d: Vec<Range<usize>> = reuse.touched.to_vec();
+        d.extend(old.changed_ranges(&tree).map(|r| r.start_byte..r.end_byte));
+        merged(d)
+    });
+    match dirty {
+        Some(dirty) if dirty.len() <= MAX_DIRTY && !lang.has_combined()? => {
+            let mut regions = Vec::new();
+            for d in &dirty {
+                // One byte either side, to catch regions ending at the edit.
+                let r = d.start.saturating_sub(1)..d.end + 1;
+                regions.extend(find_regions(lang, &tree, 1, Some(r), snap, cancel)?);
+            }
+            regions.sort_by_key(|(l, r)| (r[0].start_byte, r[0].end_byte, *l as *const Lang));
+            regions.dedup_by(|b, a| b.0 == a.0 && bytes(&b.1[0]) == bytes(&a.1[0]));
+            let mut blocked = dirty;
+            blocked.extend(regions.iter().map(|(_, r)| bytes(&r[0])));
+            let blocked = merged(blocked);
+            layers.extend(
+                reuse
+                    .layers
+                    .iter()
+                    .filter(|l| !overlaps(&blocked, &l.range))
+                    .map(|l| reuse.keep(l)),
+            );
+            // The regions found replace the layers dropped here.
+            let dropped = reuse.layers.len() - layers.len();
+            reuse
+                .budget
+                .set(MAX_LAYERS.saturating_sub(layers.len()) + dropped);
+            build_layers(&mut parser, regions, 1, snap, reuse, cancel, &mut layers)?;
+        }
+        _ => inject(
+            &mut parser,
+            lang,
+            &tree,
+            1,
+            snap,
+            reuse,
+            cancel,
+            &mut layers,
+        )?,
+    }
+    layers.sort_by_key(|l| l.range.start);
+    Ok(Parsed {
+        tree,
+        layers,
+        fresh: reuse.fresh.get(),
+    })
+}
+
+fn bytes(r: &tree_sitter::Range) -> Range<usize> {
+    r.start_byte..r.end_byte
+}
+
+/// More separate edits than this since the last parse: look everywhere.
+const MAX_DIRTY: usize = 1000;
+
+/// Whether `r` overlaps or touches one of the sorted, disjoint `ranges`.
+fn overlaps(ranges: &[Range<usize>], r: &Range<usize>) -> bool {
+    let i = ranges.partition_point(|t| t.end < r.start);
+    ranges.get(i).is_some_and(|t| t.start <= r.end)
+}
+
+/// An embedded region: its language and byte ranges (one, unless combined).
+type Region = (&'static Lang, Vec<tree_sitter::Range>);
+
+/// Finds the languages embedded in `tree` (of `lang`) and parses each,
+/// recursing into those up to [`MAX_DEPTH`]. Regions no edit touched keep
+/// their old trees, nested ones included.
+#[allow(clippy::too_many_arguments)]
+fn inject(
+    parser: &mut Parser,
+    lang: &'static Lang,
+    tree: &Tree,
+    depth: u8,
+    snap: &Snapshot,
+    reuse: &Reuse,
+    cancel: &std::sync::atomic::AtomicBool,
+    out: &mut Vec<Layer>,
+) -> Result<(), String> {
+    let regions = find_regions(lang, tree, depth, None, snap, cancel)?;
+    build_layers(parser, regions, depth, snap, reuse, cancel, out)
+}
+
+/// Runs `lang`'s injection query over `tree` (within `within`, if given).
+fn find_regions(
+    lang: &'static Lang,
+    tree: &Tree,
+    depth: u8,
+    within: Option<Range<usize>>,
+    snap: &Snapshot,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<Region>, String> {
+    let Some(inj) = lang.injections()? else {
+        return Ok(Vec::new());
+    };
+    if depth > MAX_DEPTH {
+        return Ok(Vec::new());
+    }
+    let text = |node: Node| {
+        let r = node.byte_range();
+        let mut v = Vec::new();
+        snap.read(r.start..r.end.min(r.start + MAX_PREDICATE_TEXT), &mut v);
+        std::iter::once(v)
+    };
+    // Each region on its own, unless the pattern says to combine them.
+    let mut single: Vec<Region> = Vec::new();
+    let mut combined: Vec<Region> = Vec::new();
+    let mut cursor = QueryCursor::new();
+    if let Some(r) = within {
+        cursor.set_byte_range(r);
+    }
+    let mut matches = cursor.matches(&inj.query, tree.root_node(), text);
+    while let Some(m) = matches.next() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("parsing was cancelled".into());
+        }
+        let named = m
+            .captures()
+            .iter()
+            .find(|c| Some(c.index) == inj.language)
+            .and_then(|c| {
+                let mut v = Vec::new();
+                snap.read(c.node.byte_range(), &mut v);
+                by_injection_name(std::str::from_utf8(&v).ok()?)
+            });
+        let Some(target) = named.or(inj.fixed[m.pattern_index]) else {
+            continue;
+        };
+        // Rust macros hold Rust; their own macros need not be parsed again.
+        if target == lang && depth > 1 {
+            continue;
+        }
+        for c in m.captures().iter().filter(|c| Some(c.index) == inj.content) {
+            let r = c.node.range();
+            if r.start_byte >= r.end_byte {
+                continue;
+            }
+            if inj.combined[m.pattern_index] {
+                match combined.iter_mut().find(|(l, _)| *l == target) {
+                    Some((_, ranges)) => ranges.push(r),
+                    None => combined.push((target, vec![r])),
+                }
+            } else {
+                single.push((target, vec![r]));
+            }
+        }
+    }
+    combined.extend(single);
+    Ok(combined)
+}
+
+/// Parses each region (or keeps its old layer) and what is embedded in it.
+fn build_layers(
+    parser: &mut Parser,
+    regions: Vec<Region>,
+    depth: u8,
+    snap: &Snapshot,
+    reuse: &Reuse,
+    cancel: &std::sync::atomic::AtomicBool,
+    out: &mut Vec<Layer>,
+) -> Result<(), String> {
+    for (target, mut ranges) in regions {
+        if !reuse.spend() {
+            break;
+        }
+        ranges.sort_by_key(|r| r.start_byte);
+        ranges.dedup_by(|b, a| b.start_byte < a.end_byte); // drop overlaps
+        let span = ranges[0].start_byte..ranges[ranges.len() - 1].end_byte;
+        if ranges.len() == 1
+            && let Some(old) = reuse.find(target, depth, &span)
+        {
+            out.push(reuse.keep(old));
+            out.extend(reuse.nested(depth, &span).map(|l| reuse.keep(l)));
+            continue;
+        }
+        reuse.fresh.set(reuse.fresh.get() + 1);
+        let tree = parse_ranges(parser, target, snap, &ranges, None, cancel)?;
+        inject(parser, target, &tree, depth + 1, snap, reuse, cancel, out)?;
+        out.push(Layer {
+            lang: target,
+            depth,
+            range: span,
+            tree: LayerTree::new(tree),
+        });
+    }
+    Ok(())
+}
+
+/// Paints the captures of `tree` within `range` into `out` (one entry per
+/// byte of the range). Outer nodes first, inner ones over them; for the
+/// same range the earliest pattern wins, as in tree-sitter's highlighter.
+fn paint(
     cursor: &mut QueryCursor,
     tree: &Tree,
     hl: &Highlights,
     doc: &Document,
     range: Range<usize>,
-) -> Vec<Span> {
+    out: &mut [Option<Kind>],
+) {
     let len = doc.len();
-    let range = range.start.min(len)..range.end.min(len);
-    if range.is_empty() {
-        return Vec::new();
-    }
     cursor.set_byte_range(range.clone());
     let text = |node: Node| {
         let r = node.byte_range();
@@ -514,25 +1091,31 @@ fn query_spans(
     let mut captures = cursor.captures(&hl.query, tree.root_node(), text);
     while let Some((m, i)) = captures.next() {
         let cap = m.captures()[*i];
-        if let Some(kind) = hl.kinds[cap.index as usize] {
+        let paint = hl.paints[cap.index as usize];
+        if paint != Paint::Skip {
             let r = cap.node.byte_range();
             let r = r.start.max(range.start)..r.end.min(range.end);
             if !r.is_empty() {
-                found.push((r, m.pattern_index, kind));
+                found.push((r, m.pattern_index, paint));
             }
         }
     }
-    // Paint outer spans first and inner ones over them; for the same range
-    // the earliest pattern wins, as in tree-sitter's own highlighter.
     found.sort_by_key(|(r, p, _)| (r.start, Reverse(r.end), Reverse(*p)));
-    let mut kinds: Vec<Option<Kind>> = vec![None; range.len()];
-    for (r, _, kind) in found {
-        kinds[r.start - range.start..r.end - range.start].fill(Some(kind));
+    for (r, _, paint) in found {
+        let kind = match paint {
+            Paint::Set(k) => Some(k),
+            _ => None,
+        };
+        out[r.start - range.start..r.end - range.start].fill(kind);
     }
+}
+
+/// Merges per-byte kinds into spans.
+fn to_spans(paints: &[Option<Kind>], start: usize) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
-    for (i, k) in kinds.into_iter().enumerate() {
-        let Some(kind) = k else { continue };
-        let at = range.start + i;
+    for (i, k) in paints.iter().enumerate() {
+        let Some(kind) = *k else { continue };
+        let at = start + i;
         match spans.last_mut() {
             Some(s) if s.kind == kind && s.range.end == at => s.range.end += 1,
             _ => spans.push(Span {
@@ -588,13 +1171,14 @@ mod tests {
 
     #[test]
     fn every_query_compiles() {
-        for l in &LANGS {
+        for l in LANGS.iter().chain([&MARKDOWN_INLINE]) {
             let hl = l.highlights().unwrap_or_else(|e| panic!("{}: {e}", l.name));
             assert!(
-                hl.kinds.iter().any(Option::is_some),
+                hl.paints.iter().any(|p| matches!(p, Paint::Set(_))),
                 "{} maps no captures",
                 l.name
             );
+            l.injections().unwrap_or_else(|e| panic!("{e}"));
             Parser::new().set_language(&(l.language)()).unwrap();
         }
     }
@@ -608,6 +1192,7 @@ mod tests {
         assert_eq!(name("Cargo.lock", ""), Some("TOML"));
         assert_eq!(name("/home/x/.bashrc", ""), Some("Bash"));
         assert_eq!(name("notes.txt", ""), None);
+        assert_eq!(name("README.md", ""), Some("Markdown"));
         assert_eq!(name("script", "#!/usr/bin/env python3"), Some("Python"));
         assert_eq!(name("run", "#!/bin/sh -e"), Some("Bash"));
         assert_eq!(
@@ -672,6 +1257,132 @@ mod tests {
         assert_eq!(
             Kind::from_capture("punctuation.bracket"),
             Some(Kind::Punctuation)
+        );
+    }
+
+    fn has(k: &[(String, Kind)], text: &str, kind: Kind) -> bool {
+        k.contains(&(text.into(), kind))
+    }
+
+    #[test]
+    fn markdown_blocks_inline_and_code() {
+        let text = "# Title here\n\nSome *soft* and **bold** with `code` and [a link](https://x.org).\n\n```rust\nfn main() {}\n```\n\nA stray * here\n\nnot *emphasis* across\n";
+        let mut d = doc(text);
+        let mut s = Syntax::new(by_name("Markdown").unwrap(), &mut d);
+        settle(&mut s, &mut d);
+        let k = kinds_of(&mut s, &d);
+        assert!(has(&k, "Title here", Kind::Heading), "{k:?}");
+        assert!(has(&k, "soft", Kind::Emphasis), "{k:?}");
+        assert!(has(&k, "bold", Kind::Strong), "{k:?}");
+        assert!(has(&k, "https://x.org", Kind::Link), "{k:?}");
+        // The code block is Rust inside, not one "literal" blob.
+        assert!(has(&k, "fn", Kind::Keyword), "{k:?}");
+        assert!(has(&k, "main", Kind::Function), "{k:?}");
+        // A lone "*" does not run into the next paragraph.
+        let at = text.find("not *").unwrap();
+        assert!(
+            s.spans(&d, at..at + 4)
+                .iter()
+                .all(|sp| sp.kind != Kind::Emphasis),
+            "{k:?}"
+        );
+    }
+
+    #[test]
+    fn html_script_and_style() {
+        let mut d = doc(
+            "<p>hi</p>\n<script>let n = 42; // js</script>\n<style>a { color: red; }</style>\n",
+        );
+        let mut s = Syntax::new(by_name("HTML").unwrap(), &mut d);
+        settle(&mut s, &mut d);
+        let k = kinds_of(&mut s, &d);
+        assert!(has(&k, "let", Kind::Keyword), "{k:?}");
+        assert!(has(&k, "42", Kind::Number), "{k:?}");
+        assert!(has(&k, "// js", Kind::Comment), "{k:?}");
+        assert!(k.iter().any(|(t, _)| t.contains("color")), "{k:?}");
+        // Editing keeps the injected spans in place until re-parsed.
+        d.replace(0..0, b"<!-- x -->\n");
+        s.update(&mut d, || {});
+        settle(&mut s, &mut d);
+        let k = kinds_of(&mut s, &d);
+        assert!(has(&k, "let", Kind::Keyword), "{k:?}");
+    }
+
+    #[test]
+    fn markdown_edit_reparses_only_what_changed() {
+        let mut d = doc("one *a* two\n\nthree four\n\nfive *b* six\n");
+        let mut s = Syntax::new(by_name("Markdown").unwrap(), &mut d);
+        settle(&mut s, &mut d);
+        assert_eq!(s.fresh, 3);
+        let at = 13 + 6; // "three |four"
+        d.replace(at..at, b"*new* ");
+        settle(&mut s, &mut d);
+        // Only the edited paragraph was parsed again.
+        assert_eq!(s.fresh, 1);
+        let k = kinds_of(&mut s, &d);
+        assert!(has(&k, "new", Kind::Emphasis), "{k:?}");
+        assert!(has(&k, "a", Kind::Emphasis), "{k:?}");
+        assert!(has(&k, "b", Kind::Emphasis), "{k:?}");
+        // The last paragraph moved by 6 bytes, and its tree with it.
+        let last = s.layers.iter().find(|l| l.range.start == 31).unwrap();
+        assert_eq!(last.lock().tree.root_node().start_byte(), 31);
+    }
+
+    #[test]
+    fn injection_names() {
+        assert_eq!(by_injection_name("py"), by_name("Python"));
+        assert_eq!(by_injection_name(" TSX "), by_name("TSX"));
+        assert_eq!(by_injection_name("toml"), by_name("TOML"));
+        assert_eq!(by_injection_name("brainfuck"), None);
+    }
+
+    /// Run with `cargo test --release -p dnp-syntax -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing, not a check"]
+    fn large_markdown_timing() {
+        let block = "## Section\n\nSome *text* with `code` and a [link](http://x).\n\n```rust\nfn f() -> u32 { 42 }\n```\n\n- item one\n- item two\n\n";
+        let text = block.repeat(MAX_SIZE_MARKDOWN / block.len() - 1);
+        let mut d = doc(&text);
+        let mut s = Syntax::new(by_name("Markdown").unwrap(), &mut d);
+        let t = Instant::now();
+        settle(&mut s, &mut d);
+        let full = t.elapsed();
+        d.replace(10..10, b"x");
+        let t = Instant::now();
+        settle(&mut s, &mut d);
+        let edit = t.elapsed();
+        s.spans(&d, 1_000_000..1_004_000);
+        let t = Instant::now();
+        let n = s.spans(&d, 2_000_000..2_004_000).len();
+        println!(
+            "{} KiB, {} layers: first parse {full:?}, after an edit {edit:?}, spans for one screen {:?} ({n})",
+            text.len() / 1024,
+            s.layers.len(),
+            t.elapsed()
+        );
+    }
+
+    #[test]
+    #[ignore = "timing, not a check"]
+    fn large_rust_timing() {
+        let block = "fn f(x: u32) -> Vec<u32> {\n    println!(\"x = {}\", x + 1);\n    assert_eq!(x, 2, \"msg\");\n    vec![x, 1, 2]\n}\n\n";
+        let text = block.repeat(MAX_SIZE / block.len() - 1);
+        let mut d = doc(&text);
+        let mut s = Syntax::new(by_name("Rust").unwrap(), &mut d);
+        let t = Instant::now();
+        settle(&mut s, &mut d);
+        let full = t.elapsed();
+        d.replace(10..10, b"x");
+        let t = Instant::now();
+        s.update(&mut d, || {});
+        let ui = t.elapsed();
+        settle(&mut s, &mut d);
+        println!(
+            "Rust {} KiB, {} layers: first parse {full:?}, after an edit {:?} (UI thread {ui:?}), {} parsed again",
+            text.len() / 1024,
+            s.layers.len(),
+            t.elapsed(),
+            s.fresh
         );
     }
 }

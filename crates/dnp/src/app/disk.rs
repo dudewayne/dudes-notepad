@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use dnp_core::encoding::TextEncoding;
 use dnp_core::{DiskState, Document};
 use eframe::egui::{self, RichText};
 
@@ -24,6 +25,17 @@ impl DnpApp {
             if tab.disk_notice.is_some() {
                 continue;
             }
+            // Text that was cut off only shows as lost once it is read, which
+            // can be after "Keep mine": say so once more.
+            if !tab.lost_warned && tab.doc.lost_text() {
+                tab.lost_warned = true;
+                if self.settings.auto_reload && !tab.doc.is_modified() {
+                    self.reload(i);
+                } else {
+                    tab.disk_notice = Some(DiskState::Changed);
+                }
+                continue;
+            }
             match tab.doc.disk_state() {
                 DiskState::Same => {}
                 DiskState::Changed if self.settings.auto_reload && !tab.doc.is_modified() => {
@@ -37,18 +49,25 @@ impl DnpApp {
     /// Re-reads tab `i` from disk, keeping the view (and following the end
     /// of the file if the cursor was there, like `tail -f`).
     pub(super) fn reload(&mut self, i: usize) {
+        let encoding = self.tabs[i].doc.file_encoding();
+        self.reload_as(i, encoding);
+    }
+
+    /// Re-reads tab `i` as `encoding`.
+    pub(super) fn reload_as(&mut self, i: usize, encoding: TextEncoding) {
         let repaint = self.repaint_fn();
         let tab = &mut self.tabs[i];
         let Some(path) = tab.doc.path().map(ToOwned::to_owned) else {
             return;
         };
-        match Document::open_with_notify(&path, repaint) {
+        match Document::open_as(&path, Some(encoding), repaint) {
             Ok(doc) => {
                 let at_end = tab.view.cursor == tab.doc.len() && !tab.doc.is_empty();
                 let (cursor, top) = (tab.view.cursor, tab.view.top_line());
                 tab.doc = doc;
                 tab.syntax = None; // rebuilt for the new text
                 tab.disk_notice = None;
+                tab.lost_warned = false;
                 tab.view.restore(cursor.min(tab.doc.len()), top);
                 if at_end {
                     let end = tab.doc.len();
@@ -56,6 +75,7 @@ impl DnpApp {
                 }
                 let name = tab.doc.display_name();
                 self.notify(format!("Reloaded {name}"));
+                self.report_decoding(i);
             }
             Err(e) => {
                 tab.disk_notice = None;
@@ -73,6 +93,7 @@ impl DnpApp {
         };
         let name = self.tabs[i].doc.display_name();
         let modified = self.tabs[i].doc.is_modified();
+        let lost = self.tabs[i].doc.lost_text();
         let mut action = None;
         egui::Panel::top("disk-notice").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -80,6 +101,11 @@ impl DnpApp {
                 match state {
                     DiskState::Changed => {
                         let mut text = format!("\"{name}\" was changed by another program.");
+                        if lost {
+                            text = format!(
+                                "\"{name}\" was cut short by another program: text past its new end now shows as NUL characters, and saving would write them."
+                            );
+                        }
                         if modified {
                             text.push_str(" Reloading discards your unsaved changes.");
                         }

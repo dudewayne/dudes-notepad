@@ -16,6 +16,7 @@ use crate::settings::{SessionFile, Settings};
 use dnp_syntax::{Lang, Syntax};
 
 mod disk;
+mod encoding;
 mod macros;
 mod search;
 use search::{Action, SearchPanel, SearchUi};
@@ -38,6 +39,8 @@ struct Tab {
     syntax: Option<Syntax>,
     /// The file changed or vanished on disk; waiting for the user.
     disk_notice: Option<dnp_core::DiskState>,
+    /// The bar already said that text was lost to a truncated file.
+    lost_warned: bool,
 }
 
 /// The language the user picked for a tab.
@@ -48,17 +51,30 @@ enum LangChoice {
     Fixed(&'static Lang),
 }
 
-impl Tab {
-    /// Whether the document can be highlighted at all.
-    fn highlightable(&self) -> bool {
-        self.doc.len() <= dnp_syntax::MAX_SIZE && self.doc.encoding.label().starts_with("UTF-8")
+impl LangChoice {
+    const PLAIN: &str = "Plain text";
+
+    fn from_name(name: &str) -> Option<Self> {
+        if name == Self::PLAIN {
+            return Some(Self::Plain);
+        }
+        dnp_syntax::by_name(name).map(Self::Fixed)
     }
 
-    /// Creates, replaces or drops the highlighter to match the language
-    /// choice, file name and size. Cheap; called every frame.
-    fn refresh_syntax(&mut self) {
-        let want = match self.lang {
-            _ if !self.highlightable() => None,
+    /// The name stored in the settings; `None` for detection.
+    fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Auto => None,
+            Self::Plain => Some(Self::PLAIN),
+            Self::Fixed(l) => Some(l.name),
+        }
+    }
+}
+
+impl Tab {
+    /// The language picked or detected, whatever the file size.
+    fn wanted_lang(&self) -> Option<&'static Lang> {
+        match self.lang {
             LangChoice::Plain => None,
             LangChoice::Fixed(l) => Some(l),
             LangChoice::Auto => {
@@ -66,7 +82,14 @@ impl Tab {
                 let first = head.split(|&b| b == b'\n').next().unwrap_or_default();
                 dnp_syntax::detect(self.doc.path(), first)
             }
-        };
+        }
+    }
+
+    /// Creates, replaces or drops the highlighter to match the language
+    /// choice, file name and size. Cheap; called every frame.
+    fn refresh_syntax(&mut self) {
+        let len = self.doc.len();
+        let want = self.wanted_lang().filter(|l| len <= l.max_size());
         if want != self.syntax.as_ref().map(Syntax::lang) {
             self.syntax = want.map(|l| Syntax::new(l, &mut self.doc));
             if self.syntax.is_none() {
@@ -84,14 +107,17 @@ impl Tab {
                 ),
                 None => (s.lang().name.to_owned(), None),
             },
-            None if !self.highlightable() && self.lang != LangChoice::Plain => (
-                "Plain text".to_owned(),
-                Some(format!(
-                    "Not highlighted: only UTF-8 files up to {} are",
-                    human_size(dnp_syntax::MAX_SIZE)
-                )),
-            ),
-            None => ("Plain text".to_owned(), None),
+            None => match self.wanted_lang() {
+                Some(l) => (
+                    "Plain text".to_owned(),
+                    Some(format!(
+                        "Not highlighted: {} files are highlighted up to {}",
+                        l.name,
+                        human_size(l.max_size())
+                    )),
+                ),
+                None => ("Plain text".to_owned(), None),
+            },
         }
     }
 
@@ -131,6 +157,8 @@ pub struct DnpApp {
     settings: Settings,
     search: SearchUi,
     macros: macros::Macros,
+    /// Files dropped under Wayland (winit only reports them on X11).
+    wayland_drops: Option<crate::wayland_dnd::Drops>,
     last_disk_check: std::time::Instant,
 }
 
@@ -154,8 +182,10 @@ impl DnpApp {
             settings,
             search: SearchUi::default(),
             macros: macros::Macros::default(),
+            wayland_drops: wayland_drops(cc),
             last_disk_check: std::time::Instant::now(),
         };
+        app.macros = macros::Macros::from_saved(&app.settings.last_macro);
         app.push_tab(Document::new_empty());
 
         // Reopen the last session, then the files from the command line.
@@ -197,14 +227,20 @@ impl DnpApp {
 
     fn push_tab(&mut self, doc: Document) {
         self.next_id += 1;
+        let lang = doc
+            .path()
+            .and_then(|p| self.settings.language_of(p))
+            .and_then(LangChoice::from_name)
+            .unwrap_or(LangChoice::Auto);
         self.tabs.push(Tab {
             id: self.next_id,
             doc,
             view: EditorState::default(),
             close_after_save: false,
-            lang: LangChoice::Auto,
+            lang,
             syntax: None,
             disk_notice: None,
+            lost_warned: false,
         });
         self.active = self.tabs.len() - 1;
     }
@@ -228,6 +264,7 @@ impl DnpApp {
                 }
                 self.push_tab(doc);
                 self.settings.add_recent(&path);
+                self.report_decoding(self.active);
                 true
             }
             Err(e) => {
@@ -602,16 +639,21 @@ impl DnpApp {
                     self.open_run_dialog();
                 }
             });
+            ui.menu_button("Encoding", |ui| self.encoding_menu(ui));
             ui.menu_button("Language", |ui| {
                 let tab = &mut self.tabs[self.active];
+                let settings = &mut self.settings;
                 let mut pick = |ui: &mut egui::Ui, choice: LangChoice, label: &str| {
                     if ui.selectable_label(tab.lang == choice, label).clicked() {
                         tab.lang = choice;
+                        if let Some(path) = tab.doc.path() {
+                            settings.set_language(path, choice.name());
+                        }
                         ui.close();
                     }
                 };
                 pick(ui, LangChoice::Auto, "Auto-detect");
-                pick(ui, LangChoice::Plain, "Plain text");
+                pick(ui, LangChoice::Plain, LangChoice::PLAIN);
                 ui.separator();
                 for l in &dnp_syntax::LANGS {
                     pick(ui, LangChoice::Fixed(l), l.name);
@@ -823,7 +865,8 @@ impl eframe::App for DnpApp {
                 .map(|f| f.path().to_owned())
                 .collect()
         });
-        for p in dropped {
+        let wayland = self.wayland_drops.as_ref().map(|d| d.take());
+        for p in dropped.into_iter().chain(wayland.into_iter().flatten()) {
             self.open(p);
         }
 
@@ -890,6 +933,13 @@ impl eframe::App for DnpApp {
         }
     }
 
+    fn on_exit(&mut self) {
+        // Before winit closes the Wayland connection it shares.
+        if let Some(d) = &mut self.wayland_drops {
+            d.stop();
+        }
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         // While exiting, the session was recorded before tabs began closing.
         if !self.exiting && !self.allow_close {
@@ -897,6 +947,18 @@ impl eframe::App for DnpApp {
         }
         eframe::set_value(storage, eframe::APP_KEY, &self.settings);
     }
+}
+
+/// Starts listening for dropped files when running on Wayland.
+fn wayland_drops(cc: &eframe::CreationContext<'_>) -> Option<crate::wayland_dnd::Drops> {
+    use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+    let RawDisplayHandle::Wayland(h) = cc.display_handle().ok()?.as_raw() else {
+        return None;
+    };
+    let ctx = cc.egui_ctx.clone();
+    // SAFETY: winit keeps the connection open until after `on_exit`, which
+    // stops the listener (and so does dropping the app).
+    unsafe { crate::wayland_dnd::Drops::start(h.display.as_ptr(), move || ctx.request_repaint()) }
 }
 
 fn human_size(bytes: usize) -> String {

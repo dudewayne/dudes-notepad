@@ -10,9 +10,12 @@ dnp-core = { version = "0.1.0", path = "../dnp-core" }
 dnp-syntax = { version = "0.1.0", path = "../dnp-syntax" }
 eframe = { version = "0.38.0", features = ["persistence"] }
 env_logger = "0.11.12"
+libc = "0.2"
 log = "0.4.35"
+raw-window-handle = "0.6"
 rfd = "0.18.0"
-serde = { version = "1.0.230", features = ["derive"] }
-
-[dev-dependencies]
 ron = "0.12"
+serde = { version = "1.0.230", features = ["derive"] }
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+

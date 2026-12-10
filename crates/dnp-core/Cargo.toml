@@ -5,7 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+chardetng = "1.0.0"
 encoding_rs = "0.8.44"
+libc = "0.2"
 memchr = "2.8.3"
 memmap2 = "0.9.12"
 regex = "1.13.2"

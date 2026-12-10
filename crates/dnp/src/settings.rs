@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 const MAX_RECENT: usize = 15;
+const MAX_LANGUAGES: usize = 500;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,6 +19,11 @@ pub struct Settings {
     pub auto_reload: bool,
     /// Plain drags and Shift+arrows select columns.
     pub column_mode: bool,
+    /// The last recorded macro, as RON text: should a newer egui change its
+    /// event format, only the macro is lost, not the other settings.
+    pub last_macro: String,
+    /// Language picked by hand for a file, most recent first.
+    pub languages: Vec<(PathBuf, String)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +44,27 @@ impl Settings {
     pub fn remove_recent(&mut self, path: &Path) {
         self.recent.retain(|p| p != path);
     }
+
+    /// The language picked for `path`, if any.
+    pub fn language_of(&self, path: &Path) -> Option<&str> {
+        let path = std::path::absolute(path).ok()?;
+        self.languages
+            .iter()
+            .find(|(p, _)| *p == path)
+            .map(|(_, l)| l.as_str())
+    }
+
+    /// Remembers the language for `path`; `None` goes back to detection.
+    pub fn set_language(&mut self, path: &Path, lang: Option<&str>) {
+        let Ok(path) = std::path::absolute(path) else {
+            return;
+        };
+        self.languages.retain(|(p, _)| *p != path);
+        if let Some(lang) = lang {
+            self.languages.insert(0, (path, lang.to_owned()));
+            self.languages.truncate(MAX_LANGUAGES);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -54,6 +81,17 @@ mod tests {
         assert_eq!(s.recent.len(), MAX_RECENT);
         assert_eq!(s.recent[0], Path::new("/tmp/f10"));
         assert_eq!(s.recent.iter().filter(|p| p.ends_with("f10")).count(), 1);
+    }
+
+    #[test]
+    fn languages_per_file() {
+        let mut s = Settings::default();
+        s.set_language(Path::new("/tmp/a.txt"), Some("Rust"));
+        s.set_language(Path::new("/tmp/b.txt"), Some("Plain text"));
+        assert_eq!(s.language_of(Path::new("/tmp/a.txt")), Some("Rust"));
+        s.set_language(Path::new("/tmp/a.txt"), None);
+        assert_eq!(s.language_of(Path::new("/tmp/a.txt")), None);
+        assert_eq!(s.languages.len(), 1);
     }
 
     #[test]

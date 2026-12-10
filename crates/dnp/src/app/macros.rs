@@ -25,6 +25,19 @@ struct RunDialog {
 }
 
 impl Macros {
+    /// Restores the macro saved by [`Macros::saved`]; nothing if unreadable.
+    pub fn from_saved(ron_text: &str) -> Self {
+        Self {
+            last: ron::from_str(ron_text).unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+
+    /// The last macro as RON, for the settings file.
+    pub fn saved(&self) -> String {
+        ron::to_string(&self.last).unwrap_or_default()
+    }
+
     pub fn is_recording(&self) -> bool {
         self.recording.is_some()
     }
@@ -41,6 +54,7 @@ impl DnpApp {
                 let n = events.len();
                 if n > 0 {
                     self.macros.last = events;
+                    self.settings.last_macro = self.macros.saved();
                 }
                 self.notify(format!("Macro recorded ({n} steps)"));
             }
@@ -131,5 +145,29 @@ impl DnpApp {
         } else if modal.should_close() {
             self.macros.dialog = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn macro_survives_a_restart() {
+        let m = Macros {
+            last: vec![
+                Event::Text("é".into()),
+                Event::Key {
+                    key: Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::SHIFT,
+                },
+            ],
+            ..Macros::default()
+        };
+        assert_eq!(Macros::from_saved(&m.saved()).last, m.last);
+        assert!(!Macros::from_saved("not ron").has_macro());
     }
 }

@@ -3,6 +3,7 @@
 mod app;
 mod editor;
 mod settings;
+mod wayland_dnd;
 
 use std::path::PathBuf;
 
@@ -15,7 +16,11 @@ fn main() -> anyhow::Result<()> {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("dnp")
             .with_app_id("dnp")
-            .with_inner_size([1100.0, 750.0]),
+            .with_inner_size([1100.0, 750.0])
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/dnp.png"))
+                    .expect("built-in icon is a valid PNG"),
+            ),
         ..Default::default()
     };
 

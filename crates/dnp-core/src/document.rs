@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 
-use crate::encoding::{LineEnding, TextEncoding};
+use crate::encoding::{EncodingWriter, LineEnding, TextEncoding};
 use crate::error::{Error, Result};
 use crate::history::{Edit, History, StateId};
 use crate::line_index::LineIndexer;
@@ -34,6 +34,7 @@ struct SaveJob {
     path: PathBuf,
     /// The text state being written.
     state: StateId,
+    encoding: TextEncoding,
     total: usize,
     written: Arc<AtomicUsize>,
     rx: mpsc::Receiver<io::Result<()>>,
@@ -42,7 +43,12 @@ struct SaveJob {
 /// Writes to a temp file next to `path`, then renames it over `path`. The
 /// old file's inode stays alive for our memory map, so the document keeps
 /// working without reloading. Follows symlinks and keeps permissions.
-fn write_file(snapshot: &Snapshot, path: &Path, progress: impl FnMut(usize)) -> io::Result<()> {
+fn write_file(
+    snapshot: &Snapshot,
+    encoding: TextEncoding,
+    path: &Path,
+    progress: impl FnMut(usize),
+) -> io::Result<()> {
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let dir = target
         .parent()
@@ -52,9 +58,10 @@ fn write_file(snapshot: &Snapshot, path: &Path, progress: impl FnMut(usize)) -> 
         .prefix(".dnp-save-")
         .tempfile_in(dir)?;
     {
-        let mut w = BufWriter::with_capacity(1 << 20, tmp.as_file());
+        let w = BufWriter::with_capacity(1 << 20, tmp.as_file());
+        let mut w = EncodingWriter::new(w, encoding)?;
         snapshot.write_to(&mut w, progress)?;
-        w.flush()?;
+        w.finish()?.flush()?;
     }
     tmp.as_file().sync_all()?;
     if let Ok(meta) = fs::metadata(&target) {
@@ -144,7 +151,12 @@ pub struct Document {
     save_job: Option<SaveJob>,
     /// Changes since the last [`Document::take_changes`], while tracked.
     changes: Option<Vec<TextChange>>,
+    /// What the next save writes. The text itself is always UTF-8.
     pub encoding: TextEncoding,
+    /// The encoding of the file as last read or written.
+    file_encoding: TextEncoding,
+    /// Some bytes were not valid in the file's encoding and became U+FFFD.
+    lossy: bool,
     pub line_ending: LineEnding,
 }
 
@@ -166,9 +178,23 @@ impl Document {
         path: impl AsRef<Path>,
         on_indexed: impl FnOnce() + Send + 'static,
     ) -> Result<Self> {
+        Self::open_as(path, None, on_indexed)
+    }
+
+    /// Opens `path` read as `encoding`, or a detected one if `None`.
+    pub fn open_as(
+        path: impl AsRef<Path>,
+        encoding: Option<TextEncoding>,
+        on_indexed: impl FnOnce() + Send + 'static,
+    ) -> Result<Self> {
         let path = path.as_ref();
         let source = Source::open(path)?;
-        Ok(Self::from_source(Some(path.to_owned()), source, on_indexed))
+        Ok(Self::build(
+            Some(path.to_owned()),
+            source,
+            encoding,
+            on_indexed,
+        ))
     }
 
     pub fn from_source(
@@ -176,10 +202,41 @@ impl Document {
         source: Source,
         on_indexed: impl FnOnce() + Send + 'static,
     ) -> Self {
+        Self::build(path, source, None, on_indexed)
+    }
+
+    /// UTF-8 files are used as they are (mapped, minus a BOM); others are
+    /// decoded into memory.
+    fn build(
+        path: Option<PathBuf>,
+        raw: Source,
+        encoding: Option<TextEncoding>,
+        on_indexed: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        let bytes = raw.as_bytes();
+        let picked = encoding.map_or_else(|| TextEncoding::detect(bytes).encoding, |e| e.encoding);
+        let with_bom = TextEncoding {
+            encoding: picked,
+            has_bom: crate::encoding::bom_capable(picked),
+        };
+        let has_bom = with_bom.has_bom && bytes.starts_with(with_bom.bom());
+        let encoding = TextEncoding {
+            encoding: picked,
+            has_bom,
+        };
+        let bom_len = if has_bom { encoding.bom().len() } else { 0 };
+        let (source, lossy) = if encoding.is_utf8() {
+            (raw.skip(bom_len), false)
+        } else {
+            let (text, lossy) = encoding.decode(&bytes[bom_len..]);
+            (Source::from_bytes(text), lossy)
+        };
         Self {
             disk: path.as_deref().and_then(DiskStamp::of),
             path,
-            encoding: TextEncoding::detect(source.as_bytes()),
+            encoding,
+            file_encoding: encoding,
+            lossy,
             line_ending: LineEnding::detect(source.as_bytes()),
             lines: LineIndexer::spawn_with_notify(source.clone(), on_indexed),
             source,
@@ -212,10 +269,20 @@ impl Document {
         self.table.is_some()
     }
 
-    /// Editing needs the full index, and for now UTF-8 text.
-    /// TODO: transcode other encodings instead of refusing to edit them.
+    /// Editing needs the full index.
     pub fn is_editable(&self) -> bool {
-        self.is_ready() && self.encoding.encoding == encoding_rs::UTF_8
+        self.is_ready()
+    }
+
+    /// The encoding of the file as last read or written.
+    pub fn file_encoding(&self) -> TextEncoding {
+        self.file_encoding
+    }
+
+    /// Whether some bytes were invalid in the file's encoding and show as
+    /// U+FFFD (saving writes that character, or fails if it cannot).
+    pub fn decoded_lossy(&self) -> bool {
+        self.lossy
     }
 
     /// Fraction of the file indexed so far.
@@ -244,6 +311,12 @@ impl Document {
         }
     }
 
+    /// Whether another program cut the file short while it was open, so
+    /// part of the text now reads as NUL characters.
+    pub fn lost_text(&self) -> bool {
+        self.source.was_truncated()
+    }
+
     /// Takes the file on disk as it is now as the known state (the user
     /// chose to keep this version), so it is not reported again.
     pub fn accept_disk_state(&mut self) {
@@ -269,8 +342,9 @@ impl Document {
         self.len() == 0
     }
 
+    /// Unsaved edits, or a different encoding chosen for the next save.
     pub fn is_modified(&self) -> bool {
-        self.history.is_modified()
+        self.history.is_modified() || self.encoding != self.file_encoding
     }
 
     // ----- reading ---------------------------------------------------------
@@ -476,11 +550,13 @@ impl Document {
         let written = Arc::new(AtomicUsize::new(0));
         let progress = Arc::clone(&written);
         let target = path.clone();
+        let encoding = self.encoding;
         std::thread::Builder::new()
             .name("dnp-save".into())
             .spawn(move || {
-                let result =
-                    write_file(&snapshot, &target, |n| progress.store(n, Ordering::Relaxed));
+                let result = write_file(&snapshot, encoding, &target, |n| {
+                    progress.store(n, Ordering::Relaxed)
+                });
                 let _ = tx.send(result);
                 on_done();
             })
@@ -488,6 +564,7 @@ impl Document {
         self.save_job = Some(SaveJob {
             path,
             state: self.history.state(),
+            encoding,
             total: self.len(),
             written,
             rx,
@@ -515,6 +592,8 @@ impl Document {
                 self.disk = DiskStamp::of(&job.path);
                 self.path = Some(job.path.clone());
                 self.history.mark_saved(job.state);
+                self.file_encoding = job.encoding;
+                self.lossy = false;
                 SaveOutcome::Saved(job.path)
             }
             Err(source) => SaveOutcome::Failed(Error::Save {
@@ -901,14 +980,71 @@ mod tests {
         assert_eq!(doc.first_non_blank(0), 0);
     }
 
+    fn roundtrip(bytes: &[u8]) -> (Document, tempfile::NamedTempFile) {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(bytes).unwrap();
+        (wait(Document::open(f.path()).unwrap()), f)
+    }
+
     #[test]
-    fn non_utf8_is_read_only() {
-        let mut doc = wait(Document::from_source(
-            None,
-            Source::from_bytes(b"\xFF\xFEh\0".to_vec()),
-            || {},
-        ));
-        assert!(!doc.is_editable());
-        assert!(doc.replace(0..0, b"x").is_none());
+    fn utf16_is_decoded_edited_and_saved_back() {
+        let (mut doc, f) = roundtrip(b"\xFF\xFEh\0\xE9\0\n\0");
+        assert_eq!(doc.encoding.label(), "UTF-16LE BOM");
+        assert_eq!(text_of(&doc), "hé\n");
+        assert!(doc.is_editable());
+        doc.replace(3..3, "ü".as_bytes()).unwrap();
+        doc.save().unwrap();
+        assert_eq!(fs::read(f.path()).unwrap(), b"\xFF\xFEh\0\xE9\0\xFC\0\n\0");
+    }
+
+    #[test]
+    fn utf8_bom_is_kept_out_of_the_text() {
+        let (mut doc, f) = roundtrip(b"\xEF\xBB\xBFabc");
+        assert_eq!(text_of(&doc), "abc");
+        doc.replace(0..1, b"A").unwrap();
+        doc.save().unwrap();
+        assert_eq!(fs::read(f.path()).unwrap(), b"\xEF\xBB\xBFAbc");
+    }
+
+    #[test]
+    fn legacy_encoding_roundtrip_and_conversion() {
+        let latin1 = b"Gr\xFC\xDFe aus K\xF6ln und sch\xF6ne Gr\xFC\xDFe";
+        let (mut doc, f) = roundtrip(latin1);
+        assert_eq!(doc.encoding.label(), "windows-1252");
+        assert!(text_of(&doc).starts_with("Grüße aus Köln"));
+        assert!(!doc.is_modified());
+        doc.save().unwrap();
+        assert_eq!(fs::read(f.path()).unwrap(), latin1);
+
+        // A character windows-1252 lacks: the save fails and the file stays.
+        let end = doc.len();
+        doc.replace(end..end, " 日本".as_bytes()).unwrap();
+        let err = doc.save().unwrap_err().to_string();
+        assert!(err.contains("windows-1252 cannot store \"日\""), "{err}");
+        assert_eq!(fs::read(f.path()).unwrap(), latin1);
+
+        // Converting is an unsaved change until saved.
+        doc.encoding = TextEncoding::by_name("UTF-8", false).unwrap();
+        doc.save().unwrap();
+        assert!(!doc.is_modified());
+        doc.encoding = TextEncoding::by_name("UTF-16LE", true).unwrap();
+        assert!(doc.is_modified());
+        doc.encoding = doc.file_encoding();
+        assert!(!doc.is_modified());
+        let saved = fs::read_to_string(f.path()).unwrap();
+        assert!(saved.ends_with("Grüße 日本"), "{saved}");
+    }
+
+    #[test]
+    fn reopen_with_a_chosen_encoding() {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(b"\xC0\xE1\xE2").unwrap();
+        let cp1251 = TextEncoding::by_name("windows-1251", false);
+        let doc = wait(Document::open_as(f.path(), cp1251, || {}).unwrap());
+        assert_eq!(text_of(&doc), "Абв");
+        assert!(!doc.decoded_lossy());
+        let utf8 = Some(TextEncoding::UTF8);
+        let doc = wait(Document::open_as(f.path(), utf8, || {}).unwrap());
+        assert_eq!(doc.encoding.label(), "UTF-8"); // shown as invalid bytes
     }
 }
