@@ -26,6 +26,8 @@ pub struct Settings {
     pub auto_reload: bool,
     /// Plain drags and Shift+arrows select columns.
     pub column_mode: bool,
+    /// Show the toolbar under the menu.
+    pub show_toolbar: bool,
     /// Long lines wrap at the window edge.
     pub word_wrap: bool,
     /// Selecting a whole word highlights its other occurrences.
@@ -147,6 +149,7 @@ impl Default for Settings {
             session_active: 0,
             auto_reload: false,
             column_mode: false,
+            show_toolbar: true,
             word_wrap: false,
             smart_highlight: true,
             last_macro: String::new(),

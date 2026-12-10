@@ -526,6 +526,16 @@ impl Document {
         Some(plan.edits.len())
     }
 
+    /// Whether Undo would change anything.
+    pub fn can_undo(&self) -> bool {
+        self.is_editable() && self.history.can_undo()
+    }
+
+    /// Whether Redo would change anything.
+    pub fn can_redo(&self) -> bool {
+        self.is_editable() && self.history.can_redo()
+    }
+
     /// Undoes the last edit; returns the range of the restored text.
     pub fn undo(&mut self) -> Option<Range<usize>> {
         let table = self.table.as_mut()?;
@@ -884,6 +894,18 @@ mod tests {
         assert_eq!(hits, [4, 12, 34]);
         let re = crate::search::word_regex("über".as_bytes()).unwrap();
         assert_eq!(re.find_iter(&text).count(), 1);
+    }
+
+    #[test]
+    fn undo_and_redo_availability() {
+        let mut doc = doc_from("abc");
+        assert!(!doc.can_undo() && !doc.can_redo());
+        doc.replace(0..0, b"x");
+        assert!(doc.can_undo() && !doc.can_redo());
+        doc.undo();
+        assert!(!doc.can_undo() && doc.can_redo());
+        doc.redo();
+        assert!(doc.can_undo() && !doc.can_redo());
     }
 
     #[test]

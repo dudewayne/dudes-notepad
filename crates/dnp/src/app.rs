@@ -21,6 +21,7 @@ mod encoding;
 mod macros;
 mod prefs;
 mod search;
+mod toolbar;
 mod unsaved;
 use search::{Action, SearchPanel, SearchUi};
 
@@ -160,6 +161,10 @@ pub struct DnpApp {
     prompt: Option<TabId>,
     /// Working through unsaved tabs before quitting.
     exiting: bool,
+    /// File → Close All is working through the tabs.
+    closing_all: bool,
+    /// File → Save All is asking for names of new files, one by one.
+    saving_all: bool,
     allow_close: bool,
     /// The file dialog currently open, if any.
     dialog: Option<mpsc::Receiver<DialogReply>>,
@@ -203,6 +208,8 @@ impl DnpApp {
             title: String::new(),
             prompt: None,
             exiting: false,
+            closing_all: false,
+            saving_all: false,
             allow_close: false,
             dialog: None,
             settings,
@@ -407,7 +414,7 @@ impl DnpApp {
             Err(mpsc::TryRecvError::Empty) => return,
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.dialog = None;
-                self.exiting = false;
+                self.cancel_closing();
                 return;
             }
         };
@@ -430,7 +437,7 @@ impl DnpApp {
             } => match (self.index_of(tab), path) {
                 (Some(i), Some(path)) => self.start_save(i, path, then_close),
                 // Cancelled: also cancels a close or exit that wanted this save.
-                _ => self.exiting = false,
+                _ => self.cancel_closing(),
             },
         }
     }
@@ -467,7 +474,7 @@ impl DnpApp {
         match self.tabs[i].doc.start_save(path, repaint) {
             Ok(()) => self.tabs[i].close_after_save |= then_close,
             Err(e) => {
-                self.exiting = false;
+                self.cancel_closing();
                 self.notify(e.to_string());
             }
         }
@@ -505,7 +512,7 @@ impl DnpApp {
                     self.notify(format!("Saved {name}"));
                 }
                 Err(e) => {
-                    self.exiting = false;
+                    self.cancel_closing();
                     self.notify(e.to_string());
                 }
             }
@@ -543,6 +550,70 @@ impl DnpApp {
         }
         self.active = self.active.min(self.tabs.len() - 1);
         self.tab().view.focus();
+    }
+
+    /// Stops an exit, Close All or Save All (a save was cancelled or failed).
+    fn cancel_closing(&mut self) {
+        self.exiting = false;
+        self.closing_all = false;
+        self.saving_all = false;
+    }
+
+    /// Saves every modified tab. Files with a name are saved at once; new
+    /// files then get a Save As dialog each, one after another.
+    fn save_all(&mut self) {
+        for i in 0..self.tabs.len() {
+            let doc = &self.tabs[i].doc;
+            if doc.is_modified() && !doc.is_saving() && doc.path().is_some() {
+                self.save(i, false);
+            }
+        }
+        self.saving_all = true;
+    }
+
+    /// Closes every tab, asking about unsaved ones one by one as on exit.
+    fn close_all(&mut self) {
+        self.closing_all = true;
+    }
+
+    /// Moves Save All and Close All on, a step per frame, while no dialog
+    /// or question is open.
+    fn step_bulk_actions(&mut self) {
+        if self.prompt.is_some() || self.dialog.is_some() {
+            return;
+        }
+        if self.saving_all {
+            let unnamed = self
+                .tabs
+                .iter()
+                .position(|t| t.doc.is_modified() && !t.doc.is_saving() && t.doc.path().is_none());
+            match unnamed {
+                Some(i) => {
+                    self.active = i;
+                    self.save_as(i, false);
+                }
+                None => self.saving_all = false,
+            }
+            return;
+        }
+        if !self.closing_all || self.tabs.iter().any(|t| t.doc.is_saving()) {
+            return;
+        }
+        match self.tabs.iter().position(|t| t.doc.is_modified()) {
+            Some(i) => {
+                self.active = i;
+                self.prompt = Some(self.tabs[i].id);
+            }
+            None => {
+                for i in 0..self.tabs.len() {
+                    self.forget_backup(i);
+                }
+                self.tabs.clear();
+                self.active = 0;
+                self.push_tab(Document::new_empty());
+                self.closing_all = false;
+            }
+        }
     }
 
     /// Intercepts window close and works through unsaved tabs one by one.
@@ -700,9 +771,15 @@ impl DnpApp {
                 if item(ui, "Save As…", "Ctrl+Shift+S") {
                     self.save_as(self.active, false);
                 }
+                if ui.button("Save All").clicked() {
+                    self.save_all();
+                }
                 ui.separator();
                 if item(ui, "Close", "Ctrl+W") {
                     self.request_close(self.active);
+                }
+                if ui.button("Close All").clicked() {
+                    self.close_all();
                 }
                 let mut keep = !self.settings.ask_to_save_on_exit;
                 if ui
@@ -776,6 +853,7 @@ impl DnpApp {
                 });
             });
             ui.menu_button("View", |ui| {
+                ui.checkbox(&mut self.settings.show_toolbar, "Toolbar");
                 ui.checkbox(&mut self.settings.word_wrap, "Word Wrap   Alt+Z")
                     .on_hover_text("Wrap long lines at the window edge");
                 ui.separator();
@@ -1065,7 +1143,7 @@ impl DnpApp {
             }
             Some(Choice::Cancel) => {
                 self.prompt = None;
-                self.exiting = false;
+                self.cancel_closing();
             }
             None => {}
         }
@@ -1110,6 +1188,7 @@ impl eframe::App for DnpApp {
         }
 
         self.handle_exit(ui);
+        self.step_bulk_actions();
         if self.prompt.is_none() {
             self.handle_shortcuts(ui);
         }
@@ -1124,6 +1203,9 @@ impl eframe::App for DnpApp {
         }
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
+        if self.settings.show_toolbar {
+            egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+        }
         egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
         self.disk_bar(ui);
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));

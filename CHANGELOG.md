@@ -13,6 +13,11 @@ All notable changes to dnp are listed here. The format follows
   line, search matches, highlighted word, line numbers, cursor and
   bookmarks. Each colour has its own Reset. Dark and light themes keep
   separate choices. Syntax-highlighted code keeps its language colours.
+- **Toolbar** under the menu with New, Open, Save, Save All, Close, Close
+  All, Cut, Copy, Paste, Undo, Redo, Find, Replace, Zoom In and Zoom Out.
+  Buttons grey out when they would do nothing. View → Toolbar hides it.
+- **File → Save All** saves every modified file, asking for a name for each
+  new one. **File → Close All** closes every tab, asking about unsaved ones.
 
 ## [0.3.0] - 2026-12-10
 

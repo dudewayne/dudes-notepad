@@ -73,6 +73,8 @@ pub struct EditorState {
     pub smart_highlight: bool,
     /// The selected word and its compiled pattern, kept between frames.
     word_pattern: Option<(Vec<u8>, Regex)>,
+    /// Events from outside the editor (toolbar Cut/Copy), handled next frame.
+    queued: Vec<Event>,
     /// Pass in which the context menu asked for the clipboard: its Paste
     /// event may come before the editor has its focus back.
     paste_requested: Option<u64>,
@@ -113,6 +115,7 @@ impl Default for EditorState {
             colors: ColorOverrides::new(),
             smart_highlight: true,
             word_pattern: None,
+            queued: Vec::new(),
             paste_requested: None,
             block_drag: false,
             recorder: None,
@@ -148,6 +151,20 @@ impl EditorState {
         self.cursor = range.end;
         self.desired_x = None;
         self.reveal = true;
+    }
+
+    /// Handles `ev` next frame as if typed (for the toolbar).
+    pub fn queue_event(&mut self, ev: Event) {
+        self.queued.push(ev);
+        self.want_focus = true;
+    }
+
+    /// The app asked for the clipboard: accept the Paste event that brings
+    /// it even before the editor has the keyboard again.
+    pub fn expect_paste(&mut self, ctx: &egui::Context) {
+        self.paste_requested = Some(ctx.cumulative_pass_nr());
+        self.want_focus = true;
+        ctx.request_repaint();
     }
 
     /// `(lines, columns)` of the column selection, if there is one.
@@ -715,11 +732,13 @@ pub fn show(
     if !paste_due {
         st.paste_requested = None;
     }
-    if focused || paste_due {
+    let queued = std::mem::take(&mut st.queued);
+    if focused || paste_due || !queued.is_empty() {
         let events = ui.input(|i| i.events.clone());
-        for ev in events {
+        let n_queued = queued.len();
+        for (k, ev) in queued.into_iter().chain(events).enumerate() {
             let is_paste = matches!(ev, Event::Paste(_));
-            if !focused && !is_paste {
+            if !focused && !is_paste && k >= n_queued {
                 continue;
             }
             if is_paste {

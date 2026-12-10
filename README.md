@@ -110,6 +110,11 @@ status bar shows the progress.
 | Home (twice) | First non-blank, then column 0 |
 | Ctrl+↑/↓ | Scroll without moving the cursor |
 
+The toolbar under the menu has buttons for New, Open, Save, Save All,
+Close, Close All, Cut, Copy, Paste, Undo, Redo, Find, Replace and zoom;
+hover one to see its shortcut. Buttons that would do nothing are greyed
+out. View → Toolbar hides the toolbar.
+
 Mouse:
 - Right-click the text for Undo, Redo, Cut, Copy, Paste, Delete and Select
   All.
@@ -146,6 +151,9 @@ Mouse:
 - **Macros** record typing, editing keys and clipboard actions, but not
   mouse clicks or searches. Macro → Run a Macro Multiple Times runs one N
   times or to the end of the file. The last macro is kept across restarts.
+- **Save All and Close All** (File menu and toolbar). Save All saves
+  every modified file and asks for a name for each new one. Close All
+  closes every tab, asking about unsaved ones. Cancel stops either one.
 - **Background saving.** dnp saves from a snapshot, so you can keep typing
   while a large file is written. It writes a temporary file and renames it
   over the original.
