@@ -2,6 +2,7 @@
 
 mod app;
 mod editor;
+mod settings;
 
 use std::path::PathBuf;
 
@@ -21,7 +22,7 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "dnp",
         options,
-        Box::new(move |cc| Ok(Box::new(app::DnpApp::new(cc.egui_ctx.clone(), files)))),
+        Box::new(move |cc| Ok(Box::new(app::DnpApp::new(cc, files)))),
     )
     .map_err(|e| anyhow::anyhow!("failed to start dnp: {e}"))
 }

@@ -39,3 +39,11 @@ The binary ends up at `target/release/dnp`.
 | Ctrl+↑/↓ | Scroll without moving the cursor |
 
 Files are editable once line indexing finishes (shown in the status bar).
+
+## Behaviour
+
+- Saving runs in the background from a snapshot: keep typing while a large
+  file is written. It writes a temp file and renames it over the original.
+- File dialogs run off the UI thread (desktop portal).
+- Open files, cursor and scroll positions, recent files and the window
+  geometry are restored on the next start. Stored in `~/.local/share/dnp/`.

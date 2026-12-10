@@ -9,6 +9,7 @@
 //! lookups are O(pieces). Swap it for a balanced tree once edit counts grow.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::line_index::Newlines;
 use crate::source::Source;
@@ -85,10 +86,74 @@ impl Fragment {
     }
 }
 
+/// See [`PieceTable::snapshot`].
+pub struct Snapshot {
+    original: Source,
+    add: Arc<Vec<u8>>,
+    pieces: Vec<Piece>,
+}
+
+impl Snapshot {
+    /// A snapshot of unedited bytes (a document still being indexed).
+    pub fn of_source(original: Source) -> Self {
+        let len = original.len();
+        let pieces = if len == 0 {
+            Vec::new()
+        } else {
+            vec![Piece {
+                buf: Buf::Original,
+                start: 0,
+                len,
+                nl: 0,
+            }]
+        };
+        Self {
+            original,
+            add: Arc::default(),
+            pieces,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.pieces.iter().map(|p| p.len).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pieces.is_empty()
+    }
+
+    /// Streams the text to `w`, calling `progress` with bytes written so far.
+    pub fn write_to(
+        &self,
+        w: &mut impl std::io::Write,
+        mut progress: impl FnMut(usize),
+    ) -> std::io::Result<()> {
+        const STEP: usize = 4 * 1024 * 1024;
+        let mut done = 0;
+        for p in &self.pieces {
+            let buf: &[u8] = match p.buf {
+                Buf::Original => self.original.as_bytes(),
+                Buf::Add => &self.add,
+            };
+            for chunk in buf[p.start..p.end()].chunks(STEP) {
+                w.write_all(chunk)?;
+                done += chunk.len();
+                progress(done);
+            }
+            if p.buf == Buf::Original {
+                // Do not leave the whole file resident after saving it.
+                self.original.release(p.start..p.end());
+            }
+        }
+        Ok(())
+    }
+}
+
 pub struct PieceTable {
     original: Source,
     orig_nl: Newlines,
-    add: Vec<u8>,
+    /// Shared with in-flight save snapshots; copied on write only then.
+    add: Arc<Vec<u8>>,
     add_nl: Vec<usize>,
     pieces: Vec<Piece>,
     len: usize,
@@ -113,7 +178,7 @@ impl PieceTable {
         Self {
             original,
             orig_nl,
-            add: Vec::new(),
+            add: Arc::default(),
             add_nl: Vec::new(),
             pieces,
             len,
@@ -124,7 +189,7 @@ impl PieceTable {
     /// Builds a table over in-memory text (tests, small buffers).
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let nl = memchr::memchr_iter(b'\n', bytes).collect();
-        Self::new(Source::from_bytes(bytes.to_vec()), std::sync::Arc::new(nl))
+        Self::new(Source::from_bytes(bytes.to_vec()), Arc::new(nl))
     }
 
     pub fn len(&self) -> usize {
@@ -187,7 +252,7 @@ impl PieceTable {
         let start = self.add.len();
         self.add_nl
             .extend(memchr::memchr_iter(b'\n', text).map(|i| start + i));
-        self.add.extend_from_slice(text);
+        Arc::make_mut(&mut self.add).extend_from_slice(text);
         let mut frag = Fragment::default();
         frag.push(self.piece(Buf::Add, start, text.len()));
         self.insert_fragment(pos, &frag);
@@ -305,12 +370,14 @@ impl PieceTable {
         v
     }
 
-    /// Streams the whole document to `w` (used for saving).
-    pub fn write_to(&self, w: &mut impl std::io::Write) -> std::io::Result<()> {
-        for c in self.chunks(0..self.len) {
-            w.write_all(c)?;
+    /// A frozen view of the current text that can be written out on another
+    /// thread while editing continues. Cheap: shares the buffers.
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            original: self.original.clone(),
+            add: Arc::clone(&self.add),
+            pieces: self.pieces.clone(),
         }
-        Ok(())
     }
 
     pub fn line_count(&self) -> usize {

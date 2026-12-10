@@ -36,8 +36,13 @@ pub struct EditorState {
     /// x position kept while moving up/down through shorter lines.
     desired_x: Option<f32>,
     selecting: bool,
-    /// Pointer offset inside the scrollbar thumb while dragging it.
+    /// Pointer offset inside a scrollbar thumb while dragging it.
     thumb_grab: Option<f32>,
+    hthumb_grab: Option<f32>,
+    /// Widest visible line last frame, for the horizontal scrollbar.
+    content_w: f32,
+    /// Scroll position to apply once the document is indexed (session restore).
+    pending_top: Option<usize>,
     want_focus: bool,
     /// Message for the status bar (e.g. why an edit was refused).
     pub notice: Option<String>,
@@ -54,6 +59,9 @@ impl Default for EditorState {
             desired_x: None,
             selecting: false,
             thumb_grab: None,
+            hthumb_grab: None,
+            content_w: 0.0,
+            pending_top: None,
             want_focus: true,
             notice: None,
         }
@@ -67,6 +75,19 @@ impl EditorState {
 
     pub fn focus(&mut self) {
         self.want_focus = true;
+    }
+
+    /// Puts the cursor and scroll position back (session restore). The
+    /// scroll position applies once the document is fully indexed.
+    pub fn restore(&mut self, cursor: usize, top_line: usize) {
+        self.cursor = cursor;
+        self.anchor = cursor;
+        self.pending_top = Some(top_line);
+    }
+
+    /// First visible line.
+    pub fn top_line(&self) -> usize {
+        self.pending_top.unwrap_or(self.top_line)
     }
 
     fn set_cursor(&mut self, pos: usize, extend: bool) {
@@ -203,11 +224,25 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
     let digits = (line_count.ilog10() + 1).max(3) as f32;
     let gutter_w = (digits * m.char_w + 3.0 * TEXT_PAD).round();
     let gutter = Rect::from_min_max(rect.min, pos2(rect.left() + gutter_w, rect.bottom()));
-    let scrollbar = Rect::from_min_max(pos2(rect.right() - SCROLLBAR_W, rect.top()), rect.max);
-    let text_rect = Rect::from_min_max(
-        pos2(gutter.right(), rect.top()),
+    let scrollbar = Rect::from_min_max(
+        pos2(rect.right() - SCROLLBAR_W, rect.top()),
+        pos2(rect.right(), rect.bottom() - SCROLLBAR_W),
+    );
+    let hscrollbar = Rect::from_min_max(
+        pos2(gutter.right(), rect.bottom() - SCROLLBAR_W),
         pos2(scrollbar.left(), rect.bottom()),
     );
+    let text_rect = Rect::from_min_max(
+        pos2(gutter.right(), rect.top()),
+        pos2(scrollbar.left(), hscrollbar.top()),
+    );
+    let view_w = text_rect.width() - 2.0 * TEXT_PAD;
+    if let Some(top) = st.pending_top
+        && doc.is_ready()
+    {
+        st.top_line = top;
+        st.pending_top = None;
+    }
     let rows = ((text_rect.height() / m.row_h).floor() as usize).max(1);
     let max_top = line_count.saturating_sub(rows);
 
@@ -242,7 +277,9 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
     }
 
     // ----- mouse -----------------------------------------------------------
-    let hover_text = ui.rect_contains_pointer(text_rect.union(gutter));
+    // Only react to the pointer when no menu, popup or dialog covers us.
+    let uncovered = response.contains_pointer();
+    let hover_text = uncovered && ui.rect_contains_pointer(text_rect.union(gutter));
     if hover_text {
         ui.ctx().set_cursor_icon(CursorIcon::Text);
         let delta = ui.input(|i| i.smooth_scroll_delta);
@@ -251,7 +288,8 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
             let lines = (st.wheel_accum / m.row_h).trunc();
             st.wheel_accum -= lines * m.row_h;
             st.top_line = (st.top_line as i64 + lines as i64).clamp(0, max_top as i64) as usize;
-            st.scroll_x = (st.scroll_x - delta.x).max(0.0);
+            let max_x = (st.content_w - view_w).max(st.scroll_x);
+            st.scroll_x = (st.scroll_x - delta.x).clamp(0.0, max_x.max(0.0));
         }
     }
 
@@ -273,12 +311,12 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
         )
     });
     if let Some(p) = pointer {
-        if pressed && text_rect.contains(p) {
+        if pressed && uncovered && text_rect.contains(p) {
             doc.break_undo_group();
             st.set_cursor(pos_at(doc, st, p), shift);
             st.selecting = true;
             st.desired_x = None;
-        } else if pressed && gutter.contains(p) {
+        } else if pressed && uncovered && gutter.contains(p) {
             // Clicking a line number selects the whole line.
             let line = pos_at(doc, st, p);
             let line = doc.line_of_offset(line);
@@ -346,6 +384,34 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
         st.thumb_grab = None;
     }
 
+    let hsb = ui.interact(hscrollbar, id.with("hscroll"), Sense::click_and_drag());
+    let content_w = (st.content_w + 4.0 * m.char_w).max(st.scroll_x + view_w);
+    let track_w = hscrollbar.width();
+    let hthumb_w = (track_w * view_w / content_w).clamp(24.0_f32.min(track_w), track_w);
+    let hroom = (track_w - hthumb_w).max(1.0);
+    let max_scroll_x = (content_w - view_w).max(0.0);
+    let thumb_x = |sx: f32| {
+        if max_scroll_x == 0.0 {
+            0.0
+        } else {
+            sx / max_scroll_x * hroom
+        }
+    };
+    if let Some(p) = hsb.interact_pointer_pos() {
+        let x = p.x - hscrollbar.left();
+        let grab = *st.hthumb_grab.get_or_insert_with(|| {
+            let t = thumb_x(st.scroll_x);
+            if (t..t + hthumb_w).contains(&x) {
+                x - t
+            } else {
+                hthumb_w / 2.0
+            }
+        });
+        st.scroll_x = ((x - grab) / hroom).clamp(0.0, 1.0) * max_scroll_x;
+    } else {
+        st.hthumb_grab = None;
+    }
+
     // ----- keep cursor visible ---------------------------------------------
     let cursor_line = doc.line_of_offset(st.cursor);
     let cursor_view = m.layout(ui, doc, cursor_line);
@@ -358,7 +424,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
         if let Some(lv) = &cursor_view {
             let x = lv.x_of(st.cursor);
             let margin = 4.0 * m.char_w;
-            let width = text_rect.width() - 2.0 * TEXT_PAD;
+            let width = view_w;
             if x < st.scroll_x + margin {
                 st.scroll_x = (x - margin).max(0.0);
             } else if x > st.scroll_x + width - margin {
@@ -377,6 +443,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
     let sel = st.selection();
     let text_x = text_rect.left() + TEXT_PAD - st.scroll_x;
 
+    let mut widest = 0.0_f32;
     for row in 0..=rows {
         let line = st.top_line + row;
         let Some(lv) = m.layout(ui, doc, line) else {
@@ -402,6 +469,7 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
             let r = Rect::from_min_max(pos2(text_x + x0, y), pos2(text_x + x1, y + m.row_h));
             text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
         }
+        widest = widest.max(lv.end_x());
         let gy = y + (m.row_h - lv.galley.size().y) / 2.0;
         text_painter.galley(pos2(text_x, gy), lv.galley.clone(), m.text_color);
 
@@ -445,6 +513,26 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
             vec2(SCROLLBAR_W - 4.0, thumb_h),
         );
         let color = if sb.hovered() || sb.dragged() {
+            v.widgets.hovered.bg_fill
+        } else {
+            v.widgets.inactive.bg_fill
+        };
+        painter.rect_filled(thumb, 3.0, color);
+    }
+    st.content_w = widest;
+    painter.rect_filled(hscrollbar, 0.0, v.extreme_bg_color);
+    painter.rect_filled(
+        Rect::from_min_max(hscrollbar.right_top(), rect.max),
+        0.0,
+        v.faint_bg_color,
+    );
+    if max_scroll_x > 0.0 {
+        let left = hscrollbar.left() + thumb_x(st.scroll_x);
+        let thumb = Rect::from_min_size(
+            pos2(left, hscrollbar.top() + 2.0),
+            vec2(hthumb_w, SCROLLBAR_W - 4.0),
+        );
+        let color = if hsb.hovered() || hsb.dragged() {
             v.widgets.hovered.bg_fill
         } else {
             v.widgets.inactive.bg_fill

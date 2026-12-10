@@ -1,13 +1,32 @@
 //! Undo/redo history. Each edit stores the removed and inserted text as
 //! piece-table fragments (references, not copies).
+//!
+//! Every text state is named by the id of the newest applied edit (0 for
+//! the original), which lets a background save mark exactly the state it
+//! wrote, even if the user kept typing meanwhile.
 
 use crate::piece_table::Fragment;
 
+/// Identifies one state of the text.
+pub type StateId = u64;
+
 #[derive(Debug)]
 pub(crate) struct Edit {
+    id: StateId,
     pub pos: usize,
     pub removed: Fragment,
     pub inserted: Fragment,
+}
+
+impl Edit {
+    pub fn new(pos: usize, removed: Fragment, inserted: Fragment) -> Self {
+        Self {
+            id: 0,
+            pos,
+            removed,
+            inserted,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -16,25 +35,27 @@ pub(crate) struct History {
     redo: Vec<Edit>,
     /// Whether the next edit may merge into the last one (typing runs).
     group_open: bool,
-    /// `undo.len()` at the last save; `None` once that state is unreachable.
-    saved_at: Option<usize>,
+    last_id: StateId,
+    saved: StateId,
 }
 
 impl History {
     pub fn new() -> Self {
-        Self {
-            saved_at: Some(0),
-            ..Default::default()
-        }
+        Self::default()
+    }
+
+    /// The current text state.
+    pub fn state(&self) -> StateId {
+        self.undo.last().map_or(0, |e| e.id)
     }
 
     pub fn is_modified(&self) -> bool {
-        self.saved_at != Some(self.undo.len())
+        self.state() != self.saved
     }
 
-    pub fn mark_saved(&mut self) {
-        self.saved_at = Some(self.undo.len());
-        self.group_open = false;
+    /// Records that `state` is what is on disk now.
+    pub fn mark_saved(&mut self, state: StateId) {
+        self.saved = state;
     }
 
     /// Stops the next edit from merging into the previous one.
@@ -42,22 +63,27 @@ impl History {
         self.group_open = false;
     }
 
-    pub fn record(&mut self, edit: Edit, mergeable: bool) {
+    pub fn record(&mut self, mut edit: Edit, mergeable: bool) {
         self.redo.clear();
-        if self.saved_at.is_some_and(|s| s > self.undo.len()) {
-            self.saved_at = None;
-        }
-        let at_save_point = self.saved_at == Some(self.undo.len());
+        self.last_id += 1;
+        let id = self.last_id;
+        // Never merge into the saved state: undo must be able to return to it.
+        let protected = self.state() == self.saved;
         if mergeable
             && self.group_open
-            && !at_save_point
+            && !protected
             && let Some(last) = self.undo.last_mut()
         {
-            if let Some(edit) = merge(last, edit) {
-                self.undo.push(edit);
+            match merge(last, edit) {
+                None => last.id = id,
+                Some(mut unmerged) => {
+                    unmerged.id = id;
+                    self.undo.push(unmerged);
+                }
             }
             return;
         }
+        edit.id = id;
         self.undo.push(edit);
         self.group_open = mergeable;
     }

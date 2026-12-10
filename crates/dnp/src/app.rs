@@ -1,61 +1,105 @@
 //! The egui application shell: menu, tabs, editor, status bar, dialogs.
+//!
+//! Nothing slow runs on the UI thread: files are indexed and saved on
+//! worker threads, and file dialogs run on their own thread too. Their
+//! results come back through channels and are picked up each frame.
 
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use dnp_core::Document;
+use dnp_core::{Document, SaveOutcome};
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 
 use crate::editor::{self, EditorState};
+use crate::settings::{SessionFile, Settings};
 
 /// How long status-bar messages stay visible.
 const MESSAGE_TTL: Duration = Duration::from_secs(6);
+/// Repaint rate while background work (indexing, saving) is running.
+const PROGRESS_TICK: Duration = Duration::from_millis(100);
+
+/// Stable tab identity; indices shift when tabs close.
+type TabId = u64;
 
 struct Tab {
+    id: TabId,
     doc: Document,
     view: EditorState,
+    /// Close this tab once its running save succeeds.
+    close_after_save: bool,
 }
 
 impl Tab {
-    fn new(doc: Document) -> Self {
-        Self {
-            doc,
-            view: EditorState::default(),
-        }
-    }
-
     fn label(&self) -> String {
         let star = if self.doc.is_modified() { "*" } else { "" };
         format!("{}{star}", self.doc.display_name())
     }
 }
 
+/// Answers from a file dialog running on its own thread.
+enum DialogReply {
+    Open(Vec<PathBuf>),
+    SaveAs {
+        tab: TabId,
+        then_close: bool,
+        path: Option<PathBuf>,
+    },
+}
+
 pub struct DnpApp {
     ctx: egui::Context,
     tabs: Vec<Tab>,
+    next_id: TabId,
     active: usize,
     message: Option<(String, Instant)>,
     /// Last title sent to the window; resending every frame forces repaints.
     title: String,
     /// Tab whose unsaved changes we are asking about.
-    prompt: Option<usize>,
+    prompt: Option<TabId>,
     /// Working through unsaved tabs before quitting.
     exiting: bool,
     allow_close: bool,
+    /// The file dialog currently open, if any.
+    dialog: Option<mpsc::Receiver<DialogReply>>,
+    settings: Settings,
 }
 
 impl DnpApp {
-    pub fn new(ctx: egui::Context, files: Vec<PathBuf>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, files: Vec<PathBuf>) -> Self {
+        let settings: Settings = cc
+            .storage
+            .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
+            .unwrap_or_default();
         let mut app = Self {
-            ctx,
-            tabs: vec![Tab::new(Document::new_empty())],
+            ctx: cc.egui_ctx.clone(),
+            tabs: Vec::new(),
+            next_id: 0,
             active: 0,
             message: None,
             title: String::new(),
             prompt: None,
             exiting: false,
             allow_close: false,
+            dialog: None,
+            settings,
         };
+        app.push_tab(Document::new_empty());
+
+        // Reopen the last session, then the files from the command line.
+        let session = std::mem::take(&mut app.settings.session);
+        let mut session_active = None;
+        for (i, f) in session.iter().enumerate() {
+            if f.path.is_file() && app.open(f.path.clone()) {
+                app.tab().view.restore(f.cursor, f.top_line);
+                if i == app.settings.session_active {
+                    session_active = Some(app.active);
+                }
+            }
+        }
+        if let Some(a) = session_active {
+            app.active = a;
+        }
         for f in files {
             app.open(f);
         }
@@ -66,72 +110,49 @@ impl DnpApp {
         &mut self.tabs[self.active]
     }
 
+    fn index_of(&self, id: TabId) -> Option<usize> {
+        self.tabs.iter().position(|t| t.id == id)
+    }
+
     fn notify(&mut self, msg: impl Into<String>) {
         self.message = Some((msg.into(), Instant::now()));
     }
 
-    fn new_tab(&mut self) {
-        self.tabs.push(Tab::new(Document::new_empty()));
+    fn repaint_fn(&self) -> impl FnOnce() + Send + 'static {
+        let ctx = self.ctx.clone();
+        move || ctx.request_repaint()
+    }
+
+    fn push_tab(&mut self, doc: Document) {
+        self.next_id += 1;
+        self.tabs.push(Tab {
+            id: self.next_id,
+            doc,
+            view: EditorState::default(),
+            close_after_save: false,
+        });
         self.active = self.tabs.len() - 1;
     }
 
-    fn open(&mut self, path: PathBuf) {
+    /// Opens `path` (or switches to it if already open). Returns success.
+    fn open(&mut self, path: PathBuf) -> bool {
         if let Some(i) = self
             .tabs
             .iter()
             .position(|t| t.doc.path() == Some(path.as_path()))
         {
             self.active = i;
-            return;
+            return true;
         }
-        let ctx = self.ctx.clone();
-        match Document::open_with_notify(&path, move || ctx.request_repaint()) {
+        match Document::open_with_notify(&path, self.repaint_fn()) {
             Ok(doc) => {
                 // Replace an untouched empty tab, like Notepad++ does.
                 let t = &self.tabs[self.active];
                 if t.doc.path().is_none() && t.doc.is_empty() && !t.doc.is_modified() {
-                    self.tabs[self.active] = Tab::new(doc);
-                } else {
-                    self.tabs.push(Tab::new(doc));
-                    self.active = self.tabs.len() - 1;
+                    self.tabs.remove(self.active);
                 }
-            }
-            Err(e) => self.notify(e.to_string()),
-        }
-    }
-
-    fn open_dialog(&mut self) {
-        // Blocking portal dialog; fine for now, move off the UI thread later.
-        if let Some(paths) = rfd::FileDialog::new().pick_files() {
-            for p in paths {
-                self.open(p);
-            }
-        }
-    }
-
-    /// Returns true if the tab was saved.
-    fn save(&mut self, i: usize) -> bool {
-        if self.tabs[i].doc.path().is_none() {
-            return self.save_as(i);
-        }
-        let result = self.tabs[i].doc.save();
-        self.report_save(i, result)
-    }
-
-    fn save_as(&mut self, i: usize) -> bool {
-        let name = self.tabs[i].doc.display_name();
-        let Some(path) = rfd::FileDialog::new().set_file_name(name).save_file() else {
-            return false;
-        };
-        let result = self.tabs[i].doc.save_as(&path);
-        self.report_save(i, result)
-    }
-
-    fn report_save(&mut self, i: usize, result: dnp_core::Result<()>) -> bool {
-        match result {
-            Ok(()) => {
-                let name = self.tabs[i].doc.display_name();
-                self.notify(format!("Saved {name}"));
+                self.push_tab(doc);
+                self.settings.add_recent(&path);
                 true
             }
             Err(e) => {
@@ -141,11 +162,161 @@ impl DnpApp {
         }
     }
 
+    // ----- dialogs ---------------------------------------------------------
+
+    /// Runs a portal file dialog on its own thread so the UI stays live.
+    fn spawn_dialog(&mut self, job: impl FnOnce() -> DialogReply + Send + 'static) -> bool {
+        if self.dialog.is_some() {
+            self.notify("A file dialog is already open");
+            return false;
+        }
+        let (tx, rx) = mpsc::channel();
+        let repaint = self.repaint_fn();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+            repaint();
+        });
+        self.dialog = Some(rx);
+        true
+    }
+
+    fn open_dialog(&mut self) {
+        let dir = self.tabs[self.active]
+            .doc
+            .path()
+            .and_then(|p| p.parent())
+            .map(ToOwned::to_owned);
+        self.spawn_dialog(move || {
+            let mut d = rfd::FileDialog::new();
+            if let Some(dir) = dir {
+                d = d.set_directory(dir);
+            }
+            DialogReply::Open(d.pick_files().unwrap_or_default())
+        });
+    }
+
+    fn poll_dialog(&mut self) {
+        let Some(rx) = &self.dialog else { return };
+        let reply = match rx.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.dialog = None;
+                self.exiting = false;
+                return;
+            }
+        };
+        self.dialog = None;
+        match reply {
+            DialogReply::Open(paths) => {
+                for p in paths {
+                    self.open(p);
+                }
+            }
+            DialogReply::SaveAs {
+                tab,
+                then_close,
+                path,
+            } => match (self.index_of(tab), path) {
+                (Some(i), Some(path)) => self.start_save(i, path, then_close),
+                // Cancelled: also cancels a close or exit that wanted this save.
+                _ => self.exiting = false,
+            },
+        }
+    }
+
+    // ----- saving ----------------------------------------------------------
+
+    fn save(&mut self, i: usize, then_close: bool) {
+        match self.tabs[i].doc.path() {
+            Some(p) => self.start_save(i, p.to_owned(), then_close),
+            None => self.save_as(i, then_close),
+        }
+    }
+
+    fn save_as(&mut self, i: usize, then_close: bool) {
+        let tab = self.tabs[i].id;
+        let doc = &self.tabs[i].doc;
+        let name = doc.display_name();
+        let dir = doc.path().and_then(|p| p.parent()).map(ToOwned::to_owned);
+        self.spawn_dialog(move || {
+            let mut d = rfd::FileDialog::new().set_file_name(name);
+            if let Some(dir) = dir {
+                d = d.set_directory(dir);
+            }
+            DialogReply::SaveAs {
+                tab,
+                then_close,
+                path: d.save_file(),
+            }
+        });
+    }
+
+    fn start_save(&mut self, i: usize, path: PathBuf, then_close: bool) {
+        let repaint = self.repaint_fn();
+        match self.tabs[i].doc.start_save(path, repaint) {
+            Ok(()) => self.tabs[i].close_after_save |= then_close,
+            Err(e) => {
+                self.exiting = false;
+                self.notify(e.to_string());
+            }
+        }
+    }
+
+    /// Picks up finished indexing and saves; closes tabs waiting on a save.
+    fn poll_tabs(&mut self) {
+        let mut to_close = Vec::new();
+        let mut events = Vec::new();
+        for tab in &mut self.tabs {
+            match tab.doc.poll() {
+                Some(SaveOutcome::Saved(path)) => {
+                    // Typing during the save leaves it modified: keep it open.
+                    if tab.close_after_save && !tab.doc.is_modified() {
+                        to_close.push(tab.id);
+                    }
+                    tab.close_after_save = false;
+                    events.push(Ok(path));
+                }
+                Some(SaveOutcome::Failed(e)) => {
+                    tab.close_after_save = false;
+                    events.push(Err(e));
+                }
+                None => {}
+            }
+        }
+        for ev in events {
+            match ev {
+                Ok(path) => {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    self.settings.add_recent(&path);
+                    self.notify(format!("Saved {name}"));
+                }
+                Err(e) => {
+                    self.exiting = false;
+                    self.notify(e.to_string());
+                }
+            }
+        }
+        for id in to_close {
+            if let Some(i) = self.index_of(id) {
+                self.close(i);
+            }
+        }
+    }
+
+    // ----- closing ---------------------------------------------------------
+
     /// Closes tab `i`, asking first if it has unsaved changes.
     fn request_close(&mut self, i: usize) {
-        if self.tabs[i].doc.is_modified() {
+        let tab = &mut self.tabs[i];
+        if tab.doc.is_saving() {
+            tab.close_after_save = true;
+        } else if tab.doc.is_modified() {
             self.active = i;
-            self.prompt = Some(i);
+            self.prompt = Some(tab.id);
         } else {
             self.close(i);
         }
@@ -154,7 +325,7 @@ impl DnpApp {
     fn close(&mut self, i: usize) {
         self.tabs.remove(i);
         if self.tabs.is_empty() {
-            self.tabs.push(Tab::new(Document::new_empty()));
+            self.push_tab(Document::new_empty());
         }
         if self.active > i {
             self.active -= 1;
@@ -163,19 +334,69 @@ impl DnpApp {
         self.tab().view.focus();
     }
 
+    /// Intercepts window close and works through unsaved tabs one by one.
+    fn handle_exit(&mut self, ui: &mut egui::Ui) {
+        if ui.input(|i| i.viewport().close_requested()) && !self.allow_close {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if !self.exiting {
+                // Remember the session before tabs start closing.
+                self.record_session();
+                self.exiting = true;
+            }
+        }
+        if !self.exiting || self.prompt.is_some() || self.dialog.is_some() {
+            return;
+        }
+        if self.tabs.iter().any(|t| t.doc.is_saving()) {
+            return; // poll_tabs moves on when the saves finish
+        }
+        match self.tabs.iter().position(|t| t.doc.is_modified()) {
+            Some(i) => {
+                self.active = i;
+                self.prompt = Some(self.tabs[i].id);
+            }
+            None => {
+                self.allow_close = true;
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    fn record_session(&mut self) {
+        self.settings.session = self
+            .tabs
+            .iter()
+            .filter_map(|t| {
+                Some(SessionFile {
+                    path: t.doc.path()?.to_owned(),
+                    cursor: t.view.cursor,
+                    top_line: t.view.top_line(),
+                })
+            })
+            .collect();
+        let before_active = self.tabs[..self.active]
+            .iter()
+            .filter(|t| t.doc.path().is_some())
+            .count();
+        self.settings.session_active = before_active;
+    }
+
+    // ----- UI ----------------------------------------------------------------
+
     fn handle_shortcuts(&mut self, ui: &mut egui::Ui) {
         let cmd = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
         let cmd_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
         let pressed = |s: KeyboardShortcut| ui.input_mut(|i| i.consume_shortcut(&s));
 
         if pressed(cmd_shift(Key::S)) {
-            self.save_as(self.active);
+            self.save_as(self.active, false);
         }
         if pressed(cmd(Key::S)) {
-            self.save(self.active);
+            self.save(self.active, false);
         }
         if pressed(cmd(Key::N)) {
-            self.new_tab();
+            self.push_tab(Document::new_empty());
         }
         if pressed(cmd(Key::O)) {
             self.open_dialog();
@@ -192,38 +413,28 @@ impl DnpApp {
     }
 
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
+        let item = |ui: &mut egui::Ui, label: &str, keys: &str| {
+            ui.add(egui::Button::new(label).shortcut_text(keys))
+                .clicked()
+        };
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("File", |ui| {
-                if ui
-                    .add(egui::Button::new("New").shortcut_text("Ctrl+N"))
-                    .clicked()
-                {
-                    self.new_tab();
+                if item(ui, "New", "Ctrl+N") {
+                    self.push_tab(Document::new_empty());
                 }
-                if ui
-                    .add(egui::Button::new("Open…").shortcut_text("Ctrl+O"))
-                    .clicked()
-                {
+                if item(ui, "Open…", "Ctrl+O") {
                     self.open_dialog();
                 }
+                ui.menu_button("Recent Files", |ui| self.recent_menu(ui));
                 ui.separator();
-                if ui
-                    .add(egui::Button::new("Save").shortcut_text("Ctrl+S"))
-                    .clicked()
-                {
-                    self.save(self.active);
+                if item(ui, "Save", "Ctrl+S") {
+                    self.save(self.active, false);
                 }
-                if ui
-                    .add(egui::Button::new("Save As…").shortcut_text("Ctrl+Shift+S"))
-                    .clicked()
-                {
-                    self.save_as(self.active);
+                if item(ui, "Save As…", "Ctrl+Shift+S") {
+                    self.save_as(self.active, false);
                 }
                 ui.separator();
-                if ui
-                    .add(egui::Button::new("Close").shortcut_text("Ctrl+W"))
-                    .clicked()
-                {
+                if item(ui, "Close", "Ctrl+W") {
                     self.request_close(self.active);
                 }
                 if ui.button("Exit").clicked() {
@@ -232,23 +443,14 @@ impl DnpApp {
             });
             ui.menu_button("Edit", |ui| {
                 let tab = &mut self.tabs[self.active];
-                if ui
-                    .add(egui::Button::new("Undo").shortcut_text("Ctrl+Z"))
-                    .clicked()
-                {
+                if item(ui, "Undo", "Ctrl+Z") {
                     editor::undo(&mut tab.doc, &mut tab.view);
                 }
-                if ui
-                    .add(egui::Button::new("Redo").shortcut_text("Ctrl+Y"))
-                    .clicked()
-                {
+                if item(ui, "Redo", "Ctrl+Y") {
                     editor::redo(&mut tab.doc, &mut tab.view);
                 }
                 ui.separator();
-                if ui
-                    .add(egui::Button::new("Select All").shortcut_text("Ctrl+A"))
-                    .clicked()
-                {
+                if item(ui, "Select All", "Ctrl+A") {
                     tab.view.anchor = 0;
                     tab.view.cursor = tab.doc.len();
                 }
@@ -261,20 +463,49 @@ impl DnpApp {
         });
     }
 
+    fn recent_menu(&mut self, ui: &mut egui::Ui) {
+        if self.settings.recent.is_empty() {
+            ui.label(RichText::new("No recent files").weak());
+            return;
+        }
+        let mut chosen = None;
+        for (i, p) in self.settings.recent.iter().enumerate() {
+            if ui.button(format!("{}: {}", i + 1, p.display())).clicked() {
+                chosen = Some(p.clone());
+            }
+        }
+        ui.separator();
+        if ui.button("Clear Recent Files").clicked() {
+            self.settings.recent.clear();
+        }
+        if let Some(p) = chosen
+            && !self.open(p.clone())
+        {
+            self.settings.remove_recent(&p);
+        }
+    }
+
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let mut close = None;
         let mut select = None;
-        ui.horizontal_wrapped(|ui| {
-            for (i, tab) in self.tabs.iter().enumerate() {
-                let r = ui.selectable_label(i == self.active, tab.label());
-                if r.clicked() {
-                    select = Some(i);
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (i, tab) in self.tabs.iter().enumerate() {
+                    let r = ui.selectable_label(i == self.active, tab.label());
+                    let r = match tab.doc.path() {
+                        Some(p) => r.on_hover_text(p.display().to_string()),
+                        None => r,
+                    };
+                    if r.clicked() {
+                        select = Some(i);
+                    }
+                    if r.middle_clicked() || ui.small_button("×").on_hover_text("Close").clicked()
+                    {
+                        close = Some(i);
+                    }
+                    ui.separator();
                 }
-                if r.middle_clicked() || ui.small_button("×").on_hover_text("Close").clicked() {
-                    close = Some(i);
-                }
-                ui.separator();
-            }
+            });
         });
         if let Some(i) = select {
             self.active = i;
@@ -293,8 +524,15 @@ impl DnpApp {
         {
             self.message = None;
         }
-        let Tab { doc, view } = &self.tabs[self.active];
+        let Tab { doc, view, .. } = &self.tabs[self.active];
         ui.horizontal(|ui| {
+            if let Some(p) = doc.save_progress() {
+                ui.add(
+                    egui::ProgressBar::new(p)
+                        .desired_width(120.0)
+                        .text("saving…"),
+                );
+            }
             match &self.message {
                 Some((msg, _)) => {
                     ui.label(RichText::new(msg).color(Color32::from_rgb(230, 160, 60)))
@@ -346,7 +584,11 @@ impl DnpApp {
     }
 
     fn unsaved_prompt(&mut self, ui: &mut egui::Ui) {
-        let Some(i) = self.prompt else { return };
+        let Some(id) = self.prompt else { return };
+        let Some(i) = self.index_of(id) else {
+            self.prompt = None;
+            return;
+        };
         let name = self.tabs[i].doc.display_name();
         enum Choice {
             Save,
@@ -376,11 +618,7 @@ impl DnpApp {
         match choice {
             Some(Choice::Save) => {
                 self.prompt = None;
-                if self.save(i) {
-                    self.close(i);
-                } else {
-                    self.exiting = false;
-                }
+                self.save(i, true);
             }
             Some(Choice::Discard) => {
                 self.prompt = None;
@@ -393,34 +631,12 @@ impl DnpApp {
             None => {}
         }
     }
-
-    /// Intercepts window close to ask about unsaved tabs one by one.
-    fn handle_exit(&mut self, ui: &mut egui::Ui) {
-        if ui.input(|i| i.viewport().close_requested()) && !self.allow_close {
-            ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.exiting = true;
-        }
-        if self.exiting && self.prompt.is_none() {
-            match self.tabs.iter().position(|t| t.doc.is_modified()) {
-                Some(i) => {
-                    self.active = i;
-                    self.prompt = Some(i);
-                }
-                None => {
-                    self.allow_close = true;
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            }
-        }
-    }
 }
 
 impl eframe::App for DnpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        for tab in &mut self.tabs {
-            tab.doc.poll();
-        }
+        self.poll_tabs();
+        self.poll_dialog();
         let dropped: Vec<PathBuf> = ui.input(|i| {
             i.raw
                 .dropped_files
@@ -460,13 +676,23 @@ impl eframe::App for DnpApp {
         }
         self.unsaved_prompt(ui);
 
-        if !self.tabs[self.active].doc.is_ready() {
-            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        let busy =
+            self.tabs.iter().any(|t| t.doc.is_saving()) || !self.tabs[self.active].doc.is_ready();
+        if busy {
+            ui.ctx().request_repaint_after(PROGRESS_TICK);
         }
         if let Some((_, t)) = &self.message {
             ui.ctx()
                 .request_repaint_after(MESSAGE_TTL.saturating_sub(t.elapsed()));
         }
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        // While exiting, the session was recorded before tabs began closing.
+        if !self.exiting && !self.allow_close {
+            self.record_session();
+        }
+        eframe::set_value(storage, eframe::APP_KEY, &self.settings);
     }
 }
 

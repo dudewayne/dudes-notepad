@@ -15,7 +15,7 @@ pub mod piece_table;
 pub mod source;
 pub mod text;
 
-pub use document::Document;
+pub use document::{Document, SaveOutcome};
 pub use encoding::{LineEnding, TextEncoding};
 pub use error::{Error, Result};
 pub use line_index::LineIndexer;

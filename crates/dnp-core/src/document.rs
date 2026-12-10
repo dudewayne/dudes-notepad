@@ -6,20 +6,62 @@
 //! the piece table is built and the document becomes editable.
 
 use std::fs;
-use std::io::{BufWriter, Write};
+use std::io::{self, BufWriter, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 
 use crate::encoding::{LineEnding, TextEncoding};
 use crate::error::{Error, Result};
-use crate::history::{Edit, History};
+use crate::history::{Edit, History, StateId};
 use crate::line_index::LineIndexer;
-use crate::piece_table::{Fragment, PieceTable};
+use crate::piece_table::{Fragment, PieceTable, Snapshot};
 use crate::source::Source;
 use crate::text::{self, CharClass};
 
 /// How far word motions look along a line, so a giant line stays cheap.
 const WORD_SCAN: usize = 64 * 1024;
+
+/// Result of a background save, from [`Document::poll`].
+pub enum SaveOutcome {
+    Saved(PathBuf),
+    Failed(Error),
+}
+
+struct SaveJob {
+    path: PathBuf,
+    /// The text state being written.
+    state: StateId,
+    total: usize,
+    written: Arc<AtomicUsize>,
+    rx: mpsc::Receiver<io::Result<()>>,
+}
+
+/// Writes to a temp file next to `path`, then renames it over `path`. The
+/// old file's inode stays alive for our memory map, so the document keeps
+/// working without reloading. Follows symlinks and keeps permissions.
+fn write_file(snapshot: &Snapshot, path: &Path, progress: impl FnMut(usize)) -> io::Result<()> {
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let dir = target
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let tmp = tempfile::Builder::new()
+        .prefix(".dnp-save-")
+        .tempfile_in(dir)?;
+    {
+        let mut w = BufWriter::with_capacity(1 << 20, tmp.as_file());
+        snapshot.write_to(&mut w, progress)?;
+        w.flush()?;
+    }
+    tmp.as_file().sync_all()?;
+    if let Ok(meta) = fs::metadata(&target) {
+        fs::set_permissions(tmp.path(), meta.permissions())?;
+    }
+    tmp.persist(&target).map_err(|e| e.error)?;
+    Ok(())
+}
 
 pub struct Document {
     path: Option<PathBuf>,
@@ -28,6 +70,7 @@ pub struct Document {
     /// Built once indexing is done; `None` means read-only, still indexing.
     table: Option<PieceTable>,
     history: History,
+    save_job: Option<SaveJob>,
     pub encoding: TextEncoding,
     pub line_ending: LineEnding,
 }
@@ -68,16 +111,25 @@ impl Document {
             source,
             table: None,
             history: History::new(),
+            save_job: None,
         }
     }
 
-    /// Builds the piece table once indexing finished. Cheap; call every frame.
-    pub fn poll(&mut self) {
+    /// Picks up background work: builds the piece table once indexing
+    /// finished, and reports a finished save. Cheap; call every frame.
+    pub fn poll(&mut self) -> Option<SaveOutcome> {
         if self.table.is_none()
             && let Some(nl) = self.lines.complete()
         {
             self.table = Some(PieceTable::new(self.source.clone(), nl.clone()));
         }
+        let result = match self.save_job.as_ref()?.rx.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => Err(io::Error::other("save thread died")),
+        };
+        let job = self.save_job.take()?;
+        Some(self.finish_save(job, result))
     }
 
     /// Fully indexed: line numbers and counts are exact.
@@ -191,14 +243,8 @@ impl Document {
         // Runs of single-character typing or deleting undo as one step.
         let small = text.len() <= 4 && range.len() <= 4;
         let mergeable = small && (text.is_empty() || range.is_empty()) && !text.contains(&b'\n');
-        self.history.record(
-            Edit {
-                pos: range.start,
-                removed,
-                inserted,
-            },
-            mergeable,
-        );
+        self.history
+            .record(Edit::new(range.start, removed, inserted), mergeable);
         Some(range.start + text.len())
     }
 
@@ -227,6 +273,7 @@ impl Document {
 
     // ----- saving ----------------------------------------------------------
 
+    /// Saves to the document's own path, blocking until done.
     pub fn save(&mut self) -> Result<()> {
         let path = self.path.clone().ok_or_else(|| {
             Error::Io(std::io::Error::new(
@@ -237,41 +284,92 @@ impl Document {
         self.save_as(&path)
     }
 
-    /// Writes to a temp file next to the target, then renames it over the
-    /// target. The old file's inode stays alive for our memory map, so the
-    /// document keeps working without reloading.
+    /// Saves to `path`, blocking until done.
     pub fn save_as(&mut self, path: &Path) -> Result<()> {
-        let err = |source| Error::Save {
-            path: path.to_owned(),
-            source,
+        self.start_save(path.to_owned(), || {})?;
+        let job = self.save_job.take().expect("save just started");
+        let result = job
+            .rx
+            .recv()
+            .unwrap_or_else(|_| Err(io::Error::other("save thread died")));
+        match self.finish_save(job, result) {
+            SaveOutcome::Saved(_) => Ok(()),
+            SaveOutcome::Failed(e) => Err(e),
+        }
+    }
+
+    /// Starts writing the current text to `path` on a background thread.
+    /// Editing may continue meanwhile; [`poll`](Self::poll) reports the
+    /// outcome. `on_done` runs on the worker when it finishes.
+    pub fn start_save(
+        &mut self,
+        path: PathBuf,
+        on_done: impl FnOnce() + Send + 'static,
+    ) -> Result<()> {
+        if self.save_job.is_some() {
+            return Err(Error::Save {
+                path,
+                source: io::Error::new(
+                    io::ErrorKind::ResourceBusy,
+                    "a save is already in progress",
+                ),
+            });
+        }
+        let snapshot = match &self.table {
+            Some(t) => t.snapshot(),
+            None => Snapshot::of_source(self.source.clone()),
         };
-        // Follow symlinks so we replace the file, not the link.
-        let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        let dir = target
-            .parent()
-            .filter(|d| !d.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let tmp = tempfile::Builder::new()
-            .prefix(".dnp-save-")
-            .tempfile_in(dir)
-            .map_err(err)?;
-        {
-            let mut w = BufWriter::with_capacity(1 << 20, tmp.as_file());
-            match &self.table {
-                Some(t) => t.write_to(&mut w),
-                None => w.write_all(self.source.as_bytes()),
-            }
-            .and_then(|()| w.flush())
-            .map_err(err)?;
-        }
-        tmp.as_file().sync_all().map_err(err)?;
-        if let Ok(meta) = fs::metadata(&target) {
-            fs::set_permissions(tmp.path(), meta.permissions()).map_err(err)?;
-        }
-        tmp.persist(&target).map_err(|e| err(e.error))?;
-        self.path = Some(path.to_owned());
-        self.history.mark_saved();
+        // Typing after this point must not merge into the saved state.
+        self.history.break_group();
+        let (tx, rx) = mpsc::channel();
+        let written = Arc::new(AtomicUsize::new(0));
+        let progress = Arc::clone(&written);
+        let target = path.clone();
+        std::thread::Builder::new()
+            .name("dnp-save".into())
+            .spawn(move || {
+                let result =
+                    write_file(&snapshot, &target, |n| progress.store(n, Ordering::Relaxed));
+                let _ = tx.send(result);
+                on_done();
+            })
+            .map_err(Error::Io)?;
+        self.save_job = Some(SaveJob {
+            path,
+            state: self.history.state(),
+            total: self.len(),
+            written,
+            rx,
+        });
         Ok(())
+    }
+
+    pub fn is_saving(&self) -> bool {
+        self.save_job.is_some()
+    }
+
+    /// Fraction of the running save written so far.
+    pub fn save_progress(&self) -> Option<f32> {
+        let job = self.save_job.as_ref()?;
+        Some(if job.total == 0 {
+            1.0
+        } else {
+            job.written.load(Ordering::Relaxed) as f32 / job.total as f32
+        })
+    }
+
+    fn finish_save(&mut self, job: SaveJob, result: io::Result<()>) -> SaveOutcome {
+        match result {
+            Ok(()) => {
+                self.path = Some(job.path.clone());
+                self.history.mark_saved(job.state);
+                SaveOutcome::Saved(job.path)
+            }
+            Err(source) => SaveOutcome::Failed(Error::Save {
+                path: job.path,
+                source,
+            }),
+        }
     }
 
     // ----- cursor motion helpers --------------------------------------------
@@ -486,6 +584,43 @@ mod tests {
         assert!(!doc.is_modified());
         // Still readable after the file was replaced on disk.
         assert_eq!(text_of(&doc), "one two");
+    }
+
+    #[test]
+    fn background_save_marks_the_state_it_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("b.txt");
+        let mut doc = doc_from("abc");
+        doc.replace(3..3, b"d");
+        doc.start_save(path.clone(), || {}).unwrap();
+        assert!(doc.start_save(path.clone(), || {}).is_err());
+        // Keep typing while the save runs.
+        doc.replace(4..4, b"e");
+        let outcome = loop {
+            if let Some(o) = doc.poll() {
+                break o;
+            }
+            std::thread::yield_now();
+        };
+        assert!(matches!(outcome, SaveOutcome::Saved(_)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "abcd");
+        assert!(doc.is_modified());
+        doc.undo();
+        assert_eq!(text_of(&doc), "abcd");
+        assert!(!doc.is_modified());
+        assert_eq!(doc.path(), Some(path.as_path()));
+    }
+
+    #[test]
+    fn save_failure_is_reported() {
+        let mut doc = doc_from("x");
+        doc.replace(0..0, b"y");
+        let err = doc
+            .save_as(Path::new("/nonexistent-dir/f.txt"))
+            .unwrap_err();
+        assert!(matches!(err, Error::Save { .. }));
+        assert!(doc.is_modified());
+        assert!(doc.path().is_none());
     }
 
     #[test]
