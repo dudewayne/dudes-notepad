@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use dnp_core::Document;
 use dnp_core::search::Regex;
+use dnp_syntax::{Kind, Span, Syntax};
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Key, Modifiers, Pos2,
     Rect, Sense, Stroke, TextStyle, Ui, Vec2, pos2, text::CCursor, vec2,
@@ -154,6 +155,9 @@ struct Metrics {
     row_h: f32,
     char_w: f32,
     text_color: Color32,
+    dark: bool,
+    /// Syntax spans covering the visible lines (sorted).
+    spans: Arc<[Span]>,
 }
 
 impl Metrics {
@@ -167,6 +171,8 @@ impl Metrics {
             row_h: (row_h * 1.2).round(),
             char_w,
             text_color: ui.visuals().text_color(),
+            dark: ui.visuals().dark_mode,
+            spans: Arc::new([]),
         }
     }
 
@@ -175,6 +181,7 @@ impl Metrics {
         let truncated = range.len() > MAX_LINE_BYTES;
         let bytes = doc.slice(range.start..range.end.min(range.start + MAX_LINE_BYTES));
         let mut text = String::with_capacity(bytes.len());
+        // Byte offset (within the line) of each displayed char.
         let mut map = Vec::with_capacity(bytes.len() + 1);
         let mut col = 0;
         for (off, c) in dnp_core::text::decode(&bytes) {
@@ -200,7 +207,7 @@ impl Metrics {
         }
         let galley = ui
             .painter()
-            .layout_no_wrap(text, self.font.clone(), self.text_color);
+            .layout_job(self.colored(text, &map, range.start));
         Some(LineView {
             start: range.start,
             galley,
@@ -208,6 +215,61 @@ impl Metrics {
             bytes,
         })
     }
+}
+
+impl Metrics {
+    /// `text` with syntax colours; `map[i]` is the byte offset (relative
+    /// to `start`) of the i-th char.
+    fn colored(&self, text: String, map: &[usize], start: usize) -> egui::text::LayoutJob {
+        let format = |color| egui::TextFormat::simple(self.font.clone(), color);
+        let mut job = egui::text::LayoutJob::default();
+        let first = self.spans.partition_point(|s| s.range.end <= start);
+        let mut spans = self.spans[first..].iter().peekable();
+        let (mut run_start, mut run_color) = (0, self.text_color);
+        for (i, (at, _)) in text.char_indices().enumerate() {
+            let color = match map.get(i) {
+                Some(&off) => {
+                    let pos = start + off;
+                    while spans.next_if(|s| s.range.end <= pos).is_some() {}
+                    match spans.peek() {
+                        Some(s) if s.range.start <= pos => kind_color(s.kind, self.dark),
+                        _ => self.text_color,
+                    }
+                }
+                None => self.text_color, // the " …" of a truncated line
+            };
+            if color != run_color {
+                if at > run_start {
+                    job.append(&text[run_start..at], 0.0, format(run_color));
+                }
+                (run_start, run_color) = (at, color);
+            }
+        }
+        job.append(&text[run_start..], 0.0, format(run_color));
+        job
+    }
+}
+
+/// Colour of a syntax kind, for dark or light backgrounds.
+fn kind_color(kind: Kind, dark: bool) -> Color32 {
+    let (d, l) = match kind {
+        Kind::Keyword => ((86, 156, 214), (0, 0, 220)),
+        Kind::String => ((206, 145, 120), (163, 21, 21)),
+        Kind::Escape => ((215, 186, 125), (190, 90, 0)),
+        Kind::Comment => ((106, 153, 85), (0, 128, 0)),
+        Kind::Number => ((181, 206, 168), (9, 134, 88)),
+        Kind::Constant => ((79, 193, 255), (0, 112, 193)),
+        Kind::Builtin => ((197, 134, 192), (175, 0, 219)),
+        Kind::Function => ((220, 220, 170), (121, 94, 38)),
+        Kind::Type => ((78, 201, 176), (38, 127, 153)),
+        Kind::Property => ((156, 220, 254), (0, 16, 128)),
+        Kind::Operator => ((190, 190, 190), (60, 60, 60)),
+        Kind::Punctuation => ((150, 150, 150), (110, 110, 110)),
+        Kind::Tag => ((86, 156, 214), (128, 0, 0)),
+        Kind::Attribute => ((156, 220, 254), (200, 0, 0)),
+    };
+    let (r, g, b) = if dark { d } else { l };
+    Color32::from_rgb(r, g, b)
 }
 
 /// Display column (1-based, tabs expanded) of `pos`, for the status bar.
@@ -228,16 +290,16 @@ pub fn display_column(doc: &Document, pos: usize) -> usize {
     col + 1
 }
 
-/// Shows the editor for `doc` filling the available space.
 /// Shows the editor for `doc` filling the available space. Matches of
-/// `highlight` in the visible lines are marked.
+/// `highlight` in the visible lines are marked; `syntax` colours the text.
 pub fn show(
     ui: &mut Ui,
     doc: &mut Document,
     st: &mut EditorState,
     highlight: Option<&Regex>,
+    syntax: Option<&mut Syntax>,
 ) -> egui::Response {
-    let m = Metrics::new(ui);
+    let mut m = Metrics::new(ui);
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     let id = response.id;
 
@@ -475,6 +537,13 @@ pub fn show(
     let sel = st.selection();
     let text_x = text_rect.left() + TEXT_PAD - st.scroll_x;
 
+    if let Some(syn) = syntax {
+        let first = doc.line_range(st.top_line).map_or(doc.len(), |r| r.start);
+        let last = doc
+            .line_range(st.top_line + rows)
+            .map_or(doc.len(), |r| r.end);
+        m.spans = syn.spans(doc, first..last);
+    }
     let mut widest = 0.0_f32;
     for row in 0..=rows {
         let line = st.top_line + row;

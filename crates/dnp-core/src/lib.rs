@@ -10,13 +10,14 @@ pub mod document;
 pub mod encoding;
 pub mod error;
 mod history;
+pub mod job;
 pub mod line_index;
 pub mod piece_table;
 pub mod search;
 pub mod source;
 pub mod text;
 
-pub use document::{Document, SaveOutcome};
+pub use document::{Document, SaveOutcome, TextChange};
 pub use encoding::{LineEnding, TextEncoding};
 pub use error::{Error, Result};
 pub use history::StateId;

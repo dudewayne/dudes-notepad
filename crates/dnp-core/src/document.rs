@@ -64,6 +64,45 @@ fn write_file(snapshot: &Snapshot, path: &Path, progress: impl FnMut(usize)) -> 
     Ok(())
 }
 
+/// One change to the text, with `(row, byte column)` positions, for
+/// consumers that update incrementally (the syntax highlighter).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextChange {
+    pub start: usize,
+    pub old_end: usize,
+    pub new_end: usize,
+    pub start_pos: (usize, usize),
+    pub old_end_pos: (usize, usize),
+    pub new_end_pos: (usize, usize),
+}
+
+/// Applies `f` to the table and logs it as a change of `start..start+old_len`.
+fn tracked(
+    table: &mut PieceTable,
+    log: &mut Option<Vec<TextChange>>,
+    start: usize,
+    old_len: usize,
+    f: impl FnOnce(&mut PieceTable),
+) {
+    let Some(log) = log else { return f(table) };
+    let pos = |t: &PieceTable, at: usize| {
+        let line = t.line_of_offset(at);
+        (line, at - t.line_range(line).map_or(0, |r| r.start))
+    };
+    let (start_pos, old_end_pos) = (pos(table, start), pos(table, start + old_len));
+    let len_before = table.len();
+    f(table);
+    let new_end = start + old_len + table.len() - len_before;
+    log.push(TextChange {
+        start,
+        old_end: start + old_len,
+        new_end,
+        start_pos,
+        old_end_pos,
+        new_end_pos: pos(table, new_end),
+    });
+}
+
 pub struct Document {
     path: Option<PathBuf>,
     source: Source,
@@ -72,6 +111,8 @@ pub struct Document {
     table: Option<PieceTable>,
     history: History,
     save_job: Option<SaveJob>,
+    /// Changes since the last [`Document::take_changes`], while tracked.
+    changes: Option<Vec<TextChange>>,
     pub encoding: TextEncoding,
     pub line_ending: LineEnding,
 }
@@ -113,6 +154,7 @@ impl Document {
             table: None,
             history: History::new(),
             save_job: None,
+            changes: None,
         }
     }
 
@@ -235,18 +277,35 @@ impl Document {
             return None;
         }
         let table = self.table.as_mut()?;
-        let removed = table.remove(range.clone());
-        let inserted = if text.is_empty() {
-            Fragment::default()
-        } else {
-            table.insert(range.start, text)
-        };
+        let mut removed = Fragment::default();
+        let mut inserted = Fragment::default();
+        tracked(table, &mut self.changes, range.start, range.len(), |t| {
+            removed = t.remove(range.clone());
+            if !text.is_empty() {
+                inserted = t.insert(range.start, text);
+            }
+        });
         // Runs of single-character typing or deleting undo as one step.
         let small = text.len() <= 4 && range.len() <= 4;
         let mergeable = small && (text.is_empty() || range.is_empty()) && !text.contains(&b'\n');
         self.history
             .record(Edit::new(range.start, removed, inserted), mergeable);
         Some(range.start + text.len())
+    }
+
+    /// Starts or stops logging [`TextChange`]s (off by default).
+    pub fn track_changes(&mut self, on: bool) {
+        if on != self.changes.is_some() {
+            self.changes = on.then(Vec::new);
+        }
+    }
+
+    /// Changes since the last call, oldest first.
+    pub fn take_changes(&mut self) -> Vec<TextChange> {
+        self.changes
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// The current text state; compare later to see if anything changed.
@@ -273,7 +332,13 @@ impl Document {
             return Some(0);
         }
         let table = self.table.as_mut()?;
-        let (old, new) = table.replace_ranges(&plan.edits, &plan.repl);
+        let start = plan.edits[0].0.start;
+        let old_len = plan.edits[plan.edits.len() - 1].0.end - start;
+        let mut frags = None;
+        tracked(table, &mut self.changes, start, old_len, |t| {
+            frags = Some(t.replace_ranges(&plan.edits, &plan.repl));
+        });
+        let (old, new) = frags.expect("set by the closure");
         self.history.record(Edit::new(0, old, new), false);
         Some(plan.edits.len())
     }
@@ -282,8 +347,10 @@ impl Document {
     pub fn undo(&mut self) -> Option<Range<usize>> {
         let table = self.table.as_mut()?;
         let e = self.history.pop_undo()?;
-        table.remove(e.pos..e.pos + e.inserted.len());
-        table.insert_fragment(e.pos, &e.removed);
+        tracked(table, &mut self.changes, e.pos, e.inserted.len(), |t| {
+            t.remove(e.pos..e.pos + e.inserted.len());
+            t.insert_fragment(e.pos, &e.removed);
+        });
         Some(e.pos..e.pos + e.removed.len())
     }
 
@@ -291,8 +358,10 @@ impl Document {
     pub fn redo(&mut self) -> Option<Range<usize>> {
         let table = self.table.as_mut()?;
         let e = self.history.pop_redo()?;
-        table.remove(e.pos..e.pos + e.removed.len());
-        table.insert_fragment(e.pos, &e.inserted);
+        tracked(table, &mut self.changes, e.pos, e.removed.len(), |t| {
+            t.remove(e.pos..e.pos + e.removed.len());
+            t.insert_fragment(e.pos, &e.inserted);
+        });
         Some(e.pos..e.pos + e.inserted.len())
     }
 
@@ -708,6 +777,30 @@ mod tests {
         );
         doc.undo();
         assert_eq!(text_of(&doc), orig);
+    }
+
+    #[test]
+    fn changes_are_logged_with_positions() {
+        let mut doc = doc_from("ab\ncd\n");
+        doc.replace(4..4, b"X"); // nothing logged yet
+        doc.track_changes(true);
+        doc.replace(1..4, b"Q\nR\n"); // "aQ\nR\nXd\n"
+        doc.undo();
+        let c = doc.take_changes();
+        assert_eq!(
+            c[0],
+            TextChange {
+                start: 1,
+                old_end: 4,
+                new_end: 5,
+                start_pos: (0, 1),
+                old_end_pos: (1, 1),
+                new_end_pos: (2, 0)
+            }
+        );
+        assert_eq!((c[1].start, c[1].old_end, c[1].new_end), (1, 5, 4));
+        assert_eq!((c[1].old_end_pos, c[1].new_end_pos), ((2, 0), (1, 1)));
+        assert!(doc.take_changes().is_empty());
     }
 
     #[test]

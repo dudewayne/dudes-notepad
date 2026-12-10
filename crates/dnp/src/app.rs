@@ -13,6 +13,7 @@ use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 
 use crate::editor::{self, EditorState};
 use crate::settings::{SessionFile, Settings};
+use dnp_syntax::{Lang, Syntax};
 
 mod search;
 use search::{Action, SearchPanel, SearchUi};
@@ -31,9 +32,65 @@ struct Tab {
     view: EditorState,
     /// Close this tab once its running save succeeds.
     close_after_save: bool,
+    lang: LangChoice,
+    syntax: Option<Syntax>,
+}
+
+/// The language the user picked for a tab.
+#[derive(Clone, Copy, PartialEq)]
+enum LangChoice {
+    Auto,
+    Plain,
+    Fixed(&'static Lang),
 }
 
 impl Tab {
+    /// Whether the document can be highlighted at all.
+    fn highlightable(&self) -> bool {
+        self.doc.len() <= dnp_syntax::MAX_SIZE && self.doc.encoding.label().starts_with("UTF-8")
+    }
+
+    /// Creates, replaces or drops the highlighter to match the language
+    /// choice, file name and size. Cheap; called every frame.
+    fn refresh_syntax(&mut self) {
+        let want = match self.lang {
+            _ if !self.highlightable() => None,
+            LangChoice::Plain => None,
+            LangChoice::Fixed(l) => Some(l),
+            LangChoice::Auto => {
+                let head = self.doc.slice(0..self.doc.len().min(256));
+                let first = head.split(|&b| b == b'\n').next().unwrap_or_default();
+                dnp_syntax::detect(self.doc.path(), first)
+            }
+        };
+        if want != self.syntax.as_ref().map(Syntax::lang) {
+            self.syntax = want.map(|l| Syntax::new(l, &mut self.doc));
+            if self.syntax.is_none() {
+                self.doc.track_changes(false);
+            }
+        }
+    }
+
+    fn lang_label(&self) -> (String, Option<String>) {
+        match &self.syntax {
+            Some(s) => match s.error() {
+                Some(e) => (
+                    s.lang().name.to_owned(),
+                    Some(format!("Highlighting failed: {e}")),
+                ),
+                None => (s.lang().name.to_owned(), None),
+            },
+            None if !self.highlightable() && self.lang != LangChoice::Plain => (
+                "Plain text".to_owned(),
+                Some(format!(
+                    "Not highlighted: only UTF-8 files up to {} are",
+                    human_size(dnp_syntax::MAX_SIZE)
+                )),
+            ),
+            None => ("Plain text".to_owned(), None),
+        }
+    }
+
     fn label(&self) -> String {
         let star = if self.doc.is_modified() { "*" } else { "" };
         format!("{}{star}", self.doc.display_name())
@@ -137,6 +194,8 @@ impl DnpApp {
             doc,
             view: EditorState::default(),
             close_after_save: false,
+            lang: LangChoice::Auto,
+            syntax: None,
         });
         self.active = self.tabs.len() - 1;
     }
@@ -508,6 +567,21 @@ impl DnpApp {
                     self.search.open_goto();
                 }
             });
+            ui.menu_button("Language", |ui| {
+                let tab = &mut self.tabs[self.active];
+                let mut pick = |ui: &mut egui::Ui, choice: LangChoice, label: &str| {
+                    if ui.selectable_label(tab.lang == choice, label).clicked() {
+                        tab.lang = choice;
+                        ui.close();
+                    }
+                };
+                pick(ui, LangChoice::Auto, "Auto-detect");
+                pick(ui, LangChoice::Plain, "Plain text");
+                ui.separator();
+                for l in &dnp_syntax::LANGS {
+                    pick(ui, LangChoice::Fixed(l), l.name);
+                }
+            });
             ui.menu_button("Help", |ui| {
                 ui.label(format!("dnp {}", env!("CARGO_PKG_VERSION")));
             });
@@ -575,7 +649,8 @@ impl DnpApp {
         {
             self.message = None;
         }
-        let Tab { doc, view, .. } = &self.tabs[self.active];
+        let tab = &self.tabs[self.active];
+        let Tab { doc, view, .. } = tab;
         ui.horizontal(|ui| {
             if let Some(p) = doc.save_progress() {
                 ui.add(
@@ -601,6 +676,12 @@ impl DnpApp {
                 });
                 ui.separator();
                 ui.label(doc.encoding.label());
+                ui.separator();
+                let (lang, why) = tab.lang_label();
+                let r = ui.label(lang);
+                if let Some(why) = why {
+                    r.on_hover_text(why);
+                }
                 ui.separator();
                 ui.label(doc.line_ending.label());
                 ui.separator();
@@ -719,11 +800,23 @@ impl eframe::App for DnpApp {
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         self.results_panel(ui);
         let highlight = self.search.highlight();
+        let repaint = self.repaint_fn();
+        let tab = &mut self.tabs[self.active];
+        tab.refresh_syntax();
+        if let Some(syntax) = &mut tab.syntax {
+            syntax.update(&mut tab.doc, repaint);
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 let tab = &mut self.tabs[self.active];
-                editor::show(ui, &mut tab.doc, &mut tab.view, highlight.as_ref());
+                editor::show(
+                    ui,
+                    &mut tab.doc,
+                    &mut tab.view,
+                    highlight.as_ref(),
+                    tab.syntax.as_mut(),
+                );
             });
         if let Some(n) = self.tab().view.notice.take() {
             self.notify(n);

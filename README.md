@@ -16,6 +16,8 @@ The binary ends up at `target/release/dnp`.
 - `crates/dnp-core` — GUI-independent text engine: memory-mapped sources,
   piece table, background line indexing, encoding/line-ending detection,
   search (regex, windowed scanning, find in files).
+- `crates/dnp-syntax` — tree-sitter syntax highlighting: language detection,
+  incremental background parsing, highlight queries per visible range.
 - `crates/dnp` — the egui application (`dnp` executable).
 
 ## How large files stay fast
@@ -60,3 +62,9 @@ Files are editable once line indexing finishes (shown in the status bar).
   found in full up to 64 KiB long.
 - Replace All is a single undo step. Find in Files skips binary files and
   hidden folders (unless asked); filters look like `*.rs *.toml !*.lock`.
+- Syntax highlighting (tree-sitter) for Bash, C, C++, CSS, Go, HTML, Java,
+  JavaScript, JSON, Python, Rust, TOML, TypeScript/TSX, XML and YAML. The
+  language comes from the file name or a `#!` line; override it in the
+  Language menu. Parsing is incremental and runs in the background; only
+  the visible lines are queried. Files over 4 MiB (or not UTF-8) are shown
+  as plain text, since a parse tree needs about 45 bytes per source byte.

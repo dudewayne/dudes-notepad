@@ -146,6 +146,21 @@ impl Snapshot {
         }
     }
 
+    /// The contiguous bytes from `pos` to the end of its piece (empty at
+    /// or past the end). For streaming readers such as parsers.
+    pub fn chunk_at(&self, pos: usize) -> &[u8] {
+        if pos >= self.len {
+            return &[];
+        }
+        let i = self.starts.partition_point(|&s| s <= pos) - 1;
+        let p = &self.pieces[i];
+        let buf: &[u8] = match p.buf {
+            Buf::Original => self.original.as_bytes(),
+            Buf::Add => &self.add,
+        };
+        &buf[p.start + (pos - self.starts[i])..p.start + p.len]
+    }
+
     /// Drops cached pages of the original file within `range` (after a scan).
     pub fn release(&self, range: Range<usize>) {
         if self.pieces.len() == 1 && self.pieces[0].buf == Buf::Original {
@@ -621,6 +636,24 @@ mod tests {
         t.insert_fragment(0, &old);
         assert_eq!(text(&t), "a-b-c\nd-e-f");
         check_lines(&t);
+    }
+
+    #[test]
+    fn snapshot_chunks_cover_the_text() {
+        let mut t = PieceTable::from_bytes(b"hello world");
+        t.insert(5, b",");
+        let snap = t.snapshot();
+        let mut out = Vec::new();
+        let mut pos = 0;
+        while pos < snap.len() {
+            let c = snap.chunk_at(pos);
+            assert!(!c.is_empty());
+            out.extend_from_slice(c);
+            pos += c.len();
+        }
+        assert_eq!(out, b"hello, world");
+        assert_eq!(snap.chunk_at(3), b"lo");
+        assert!(snap.chunk_at(99).is_empty());
     }
 
     #[test]

@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 dnp-core = { version = "0.1.0", path = "../dnp-core" }
+dnp-syntax = { version = "0.1.0", path = "../dnp-syntax" }
 eframe = { version = "0.38.0", features = ["persistence"] }
 env_logger = "0.11.12"
 log = "0.4.35"
