@@ -1,5 +1,6 @@
 //! State kept between runs (stored by eframe in ~/.local/share/dnp/).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,90 @@ pub struct Settings {
     /// Every `dnp` start opens its own window instead of handing its files
     /// to the running one.
     pub allow_multiple_instances: bool,
+    /// Editor colours chosen in Preferences, for the dark theme.
+    pub colors_dark: ColorOverrides,
+    /// Editor colours chosen in Preferences, for the light theme.
+    pub colors_light: ColorOverrides,
+}
+
+/// Editor colours that differ from the theme's, as unmultiplied RGBA by
+/// [`ColorItem::key`]. Keys rather than an enum: a name this version does
+/// not know (from a newer dnp) is ignored instead of losing the settings.
+pub type ColorOverrides = BTreeMap<String, [u8; 4]>;
+
+/// An editor colour that can be changed in Preferences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorItem {
+    Text,
+    SelectedText,
+    Background,
+    Selection,
+    CurrentLine,
+    SearchMatch,
+    WordMatch,
+    LineNumber,
+    Cursor,
+    Bookmark,
+}
+
+impl ColorItem {
+    pub const ALL: [Self; 10] = [
+        Self::Text,
+        Self::SelectedText,
+        Self::Background,
+        Self::Selection,
+        Self::CurrentLine,
+        Self::SearchMatch,
+        Self::WordMatch,
+        Self::LineNumber,
+        Self::Cursor,
+        Self::Bookmark,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::SelectedText => "selected_text",
+            Self::Background => "background",
+            Self::Selection => "selection",
+            Self::CurrentLine => "current_line",
+            Self::SearchMatch => "search_match",
+            Self::WordMatch => "word_match",
+            Self::LineNumber => "line_number",
+            Self::Cursor => "cursor",
+            Self::Bookmark => "bookmark",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Text => "Text",
+            Self::SelectedText => "Selected text",
+            Self::Background => "Background",
+            Self::Selection => "Selection",
+            Self::CurrentLine => "Current line",
+            Self::SearchMatch => "Search matches",
+            Self::WordMatch => "Highlighted word",
+            Self::LineNumber => "Line numbers",
+            Self::Cursor => "Cursor",
+            Self::Bookmark => "Bookmarks",
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Text => "Plain text; highlighted code keeps its language colours",
+            Self::SelectedText => "Text inside the selection (by default it keeps its own colour)",
+            Self::Background => "Behind the text; the line number gutter follows it",
+            Self::Selection => "Behind selected text",
+            Self::CurrentLine => "Behind the line with the cursor",
+            Self::SearchMatch => "Behind matches of the Find window's search",
+            Self::WordMatch => "Behind other occurrences of a selected word",
+            Self::LineNumber => "Numbers in the gutter (the cursor's line uses the text colour)",
+            Self::Cursor => "The text cursor",
+            Self::Bookmark => "Bookmark marks in the margin",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +155,8 @@ impl Default for Settings {
             zoom: ZOOM_DEFAULT,
             theme: ThemeChoice::System,
             allow_multiple_instances: false,
+            colors_dark: ColorOverrides::new(),
+            colors_light: ColorOverrides::new(),
         }
     }
 }
@@ -140,6 +227,22 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colors_are_saved_per_theme() {
+        let mut s = Settings::default();
+        s.colors_dark
+            .insert(ColorItem::Text.key().into(), [10, 20, 30, 255]);
+        s.colors_light
+            .insert(ColorItem::Selection.key().into(), [1, 2, 3, 128]);
+        let text = ron::to_string(&s).unwrap();
+        let back: Settings = ron::from_str(&text).unwrap();
+        assert_eq!(back.colors_dark, s.colors_dark);
+        assert_eq!(back.colors_light, s.colors_light);
+        // Settings saved before colours existed still load.
+        let old: Settings = ron::from_str("(zoom: 120)").unwrap();
+        assert!(old.colors_dark.is_empty() && old.zoom == 120);
+    }
 
     #[test]
     fn zoom_steps() {

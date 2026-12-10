@@ -201,6 +201,14 @@ Mouse:
 
 ### Look and windows
 
+- **Colours.** Settings → Preferences → Colors sets the editor's colours:
+  - plain text and selected text;
+  - background, selection and current line;
+  - search matches and the highlighted word;
+  - line numbers, cursor and bookmarks.
+
+  Dark and light themes keep separate choices, and each colour has a Reset
+  button. Syntax-highlighted code keeps its language colours.
 - **Themes.** View → Theme follows the desktop's light or dark setting by
   default and switches live when it changes. It reads the freedesktop
   settings portal, which GNOME, KDE, Cinnamon and others fill in; without
@@ -223,6 +231,7 @@ Settings → Preferences gathers every setting in one window:
 - more than one window
 - keeping unsaved changes on exit
 - reloading changed files
+- editor colours, for the dark and the light theme
 
 Changes apply at once.
 

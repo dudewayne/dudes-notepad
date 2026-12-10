@@ -4,7 +4,8 @@
 use eframe::egui;
 
 use super::DnpApp;
-use crate::settings::{ThemeChoice, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use crate::editor::Palette;
+use crate::settings::{ColorItem, ThemeChoice, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 
 impl DnpApp {
     pub(super) fn preferences(&mut self, ctx: &egui::Context) {
@@ -20,6 +21,8 @@ impl DnpApp {
             .default_pos(ctx.content_rect().center() - egui::vec2(200.0, 180.0))
             .show(ctx, |ui| {
                 let s = &mut self.settings;
+                ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
                 ui.heading("Appearance");
                 egui::Grid::new("prefs-appearance")
                     .num_columns(2)
@@ -90,6 +93,11 @@ impl DnpApp {
                 }
                 ui.checkbox(&mut s.auto_reload, "Reload files changed on disk without asking")
                     .on_hover_text("Only files without unsaved changes");
+                });
+                // A vertical separator would stretch the window to the screen's height.
+                    ui.add_space(24.0);
+                ui.vertical(|ui| colors(ui, s));
+                });
 
                 ui.add_space(8.0);
                 ui.separator();
@@ -105,5 +113,57 @@ impl DnpApp {
             self.prefs_open = false;
             self.tab().view.focus();
         }
+    }
+}
+
+/// The Colors column: each editor colour with a picker and a Reset button.
+/// Dark and light themes keep their own choices; this edits the one in use.
+fn colors(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
+    let dark = ui.visuals().dark_mode;
+    ui.heading(if dark {
+        "Colors (dark theme)"
+    } else {
+        "Colors (light theme)"
+    });
+    ui.label(egui::RichText::new("Dark and light themes keep their own colours.").weak());
+    ui.add_space(4.0);
+    let chosen = if dark {
+        &mut s.colors_dark
+    } else {
+        &mut s.colors_light
+    };
+    let pal = Palette::new(ui.visuals(), chosen);
+    egui::Grid::new("prefs-colors")
+        .num_columns(3)
+        .spacing([12.0, 6.0])
+        .show(ui, |ui| {
+            for item in ColorItem::ALL {
+                ui.label(item.label()).on_hover_text(item.help());
+                let mut c = pal.get(item);
+                let picker = egui::color_picker::color_edit_button_srgba(
+                    ui,
+                    &mut c,
+                    egui::color_picker::Alpha::OnlyBlend,
+                );
+                if picker.changed() {
+                    chosen.insert(item.key().to_owned(), c.to_srgba_unmultiplied());
+                }
+                let changed = chosen.contains_key(item.key());
+                if ui
+                    .add_enabled(changed, egui::Button::new("Reset").small())
+                    .on_hover_text("Back to the theme's colour")
+                    .clicked()
+                {
+                    chosen.remove(item.key());
+                }
+                ui.end_row();
+            }
+        });
+    ui.add_space(4.0);
+    if ui
+        .add_enabled(!chosen.is_empty(), egui::Button::new("Reset All Colors"))
+        .clicked()
+    {
+        chosen.clear();
     }
 }

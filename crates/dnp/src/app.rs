@@ -1134,6 +1134,14 @@ impl eframe::App for DnpApp {
         tab.view.column_mode = self.settings.column_mode;
         tab.view.smart_highlight = self.settings.smart_highlight;
         tab.view.word_wrap = self.settings.word_wrap;
+        let colors = if ui.visuals().dark_mode {
+            &self.settings.colors_dark
+        } else {
+            &self.settings.colors_light
+        };
+        if tab.view.colors != *colors {
+            tab.view.colors = colors.clone();
+        }
         tab.view.zoom = f32::from(self.settings.zoom) / 100.0;
         tab.refresh_syntax();
         if let Some(syntax) = &mut tab.syntax {

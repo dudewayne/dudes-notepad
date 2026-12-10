@@ -6,6 +6,14 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Editor colours.** Settings → Preferences → Colors sets the colour of
+  plain text and selected text, and of the background, selection, current
+  line, search matches, highlighted word, line numbers, cursor and
+  bookmarks. Each colour has its own Reset. Dark and light themes keep
+  separate choices. Syntax-highlighted code keeps its language colours.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

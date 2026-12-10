@@ -8,6 +8,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::settings::{ColorItem, ColorOverrides};
 use dnp_core::Document;
 use dnp_core::search::Regex;
 use dnp_syntax::{Kind, Span, Syntax};
@@ -66,6 +67,8 @@ pub struct EditorState {
     pub word_wrap: bool,
     /// Wrap width used last frame (for macro playback), if wrapping.
     wrap_width: Option<f32>,
+    /// Colours chosen in Preferences for the current theme (set by the app).
+    pub colors: ColorOverrides,
     /// Highlight other occurrences of a selected whole word (set by the app).
     pub smart_highlight: bool,
     /// The selected word and its compiled pattern, kept between frames.
@@ -107,6 +110,7 @@ impl Default for EditorState {
             column_mode: false,
             word_wrap: false,
             wrap_width: None,
+            colors: ColorOverrides::new(),
             smart_highlight: true,
             word_pattern: None,
             paste_requested: None,
@@ -171,6 +175,85 @@ impl EditorState {
         self.cursor = pos;
         if !extend {
             self.anchor = pos;
+        }
+    }
+}
+
+/// The editor's colours: the theme's, with the ones chosen in Preferences.
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub text: Color32,
+    /// `None`: selected text keeps its own (syntax) colour.
+    pub selected_text: Option<Color32>,
+    pub background: Color32,
+    pub selection: Color32,
+    pub current_line: Color32,
+    pub search_match: Color32,
+    pub word_match: Color32,
+    pub line_number: Color32,
+    pub cursor: Color32,
+    /// The cursor while the editor does not have the keyboard.
+    pub cursor_unfocused: Color32,
+    pub bookmark: Color32,
+    pub gutter: Color32,
+}
+
+impl Palette {
+    pub fn new(v: &egui::Visuals, chosen: &ColorOverrides) -> Self {
+        let get = |item: ColorItem| {
+            chosen
+                .get(item.key())
+                .map(|&[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a))
+        };
+        let dark = v.dark_mode;
+        let text = get(ColorItem::Text).unwrap_or(v.text_color());
+        let background = get(ColorItem::Background).unwrap_or(v.extreme_bg_color);
+        let cursor = get(ColorItem::Cursor);
+        Self {
+            text,
+            selected_text: get(ColorItem::SelectedText),
+            background,
+            selection: get(ColorItem::Selection).unwrap_or(v.selection.bg_fill),
+            // Solid shades: egui's faint_bg_color is a see-through tint that
+            // shows the black window background in light mode.
+            current_line: get(ColorItem::CurrentLine)
+                .unwrap_or(background.lerp_to_gamma(text, 0.07)),
+            // Search hits: amber on dark, yellow marker on light backgrounds.
+            search_match: get(ColorItem::SearchMatch).unwrap_or(if dark {
+                Color32::from_rgba_unmultiplied(160, 125, 0, 90)
+            } else {
+                Color32::from_rgba_unmultiplied(255, 215, 0, 140)
+            }),
+            word_match: get(ColorItem::WordMatch).unwrap_or(if dark {
+                Color32::from_rgba_unmultiplied(60, 170, 90, 80)
+            } else {
+                Color32::from_rgba_unmultiplied(80, 200, 110, 110)
+            }),
+            line_number: get(ColorItem::LineNumber).unwrap_or(v.weak_text_color()),
+            cursor: cursor.unwrap_or(v.text_cursor.stroke.color),
+            cursor_unfocused: cursor.map_or(v.weak_text_color(), |c| c.gamma_multiply(0.5)),
+            bookmark: get(ColorItem::Bookmark).unwrap_or(if dark {
+                Color32::from_rgb(80, 150, 255)
+            } else {
+                Color32::from_rgb(30, 100, 220)
+            }),
+            gutter: background.lerp_to_gamma(text, 0.05),
+        }
+    }
+
+    /// The colour `item` is shown in.
+    pub fn get(&self, item: ColorItem) -> Color32 {
+        match item {
+            ColorItem::Text => self.text,
+            ColorItem::SelectedText => self.selected_text.unwrap_or(self.text),
+            ColorItem::Background => self.background,
+            ColorItem::Selection => self.selection,
+            ColorItem::CurrentLine => self.current_line,
+            ColorItem::SearchMatch => self.search_match,
+            ColorItem::WordMatch => self.word_match,
+            ColorItem::LineNumber => self.line_number,
+            ColorItem::Cursor => self.cursor,
+            ColorItem::Bookmark => self.bookmark,
         }
     }
 }
@@ -545,6 +628,8 @@ pub fn show(
     syntax: Option<&mut Syntax>,
 ) -> egui::Response {
     let mut m = Metrics::new(ui, st.zoom);
+    let pal = Palette::new(ui.visuals(), &st.colors);
+    m.text_color = pal.text;
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     let id = response.id;
 
@@ -943,20 +1028,11 @@ pub fn show(
 
     // ----- paint -----------------------------------------------------------
     let v = ui.visuals();
-    // Search hits: amber on dark, yellow marker on light backgrounds.
-    let match_color = if v.dark_mode {
-        Color32::from_rgba_unmultiplied(160, 125, 0, 90)
-    } else {
-        Color32::from_rgba_unmultiplied(255, 215, 0, 140)
-    };
     let painter = ui.painter_at(rect);
-    // Solid shades: egui's faint_bg_color is a see-through tint that shows
-    // the black window background behind the editor in light mode.
-    let gutter_bg = v.extreme_bg_color.lerp_to_gamma(v.text_color(), 0.05);
-    let mark_color = if v.dark_mode {
-        Color32::from_rgb(80, 150, 255)
+    let cursor_color = if focused {
+        pal.cursor
     } else {
-        Color32::from_rgb(30, 100, 220)
+        pal.cursor_unfocused
     };
     // The line whose bookmark a click would toggle (outline preview).
     let hover_mark = ui
@@ -966,9 +1042,8 @@ pub fn show(
             ((line, _), true) => Some(line),
             _ => None,
         });
-    let line_bg = v.extreme_bg_color.lerp_to_gamma(v.text_color(), 0.07);
-    painter.rect_filled(text_rect, 0.0, v.extreme_bg_color);
-    painter.rect_filled(gutter, 0.0, gutter_bg);
+    painter.rect_filled(text_rect, 0.0, pal.background);
+    painter.rect_filled(gutter, 0.0, pal.gutter);
     let text_painter = painter.with_clip_rect(text_rect);
     let sel = st.selection();
     let text_x = text_rect.left() + TEXT_PAD - st.scroll_x;
@@ -985,11 +1060,6 @@ pub fn show(
         None => st.word_pattern = None,
     }
     let word_re = st.word_pattern.as_ref().map(|(_, re)| re.clone());
-    let word_color = if v.dark_mode {
-        Color32::from_rgba_unmultiplied(60, 170, 90, 80)
-    } else {
-        Color32::from_rgba_unmultiplied(80, 200, 110, 110)
-    };
 
     if let Some(syn) = syntax {
         let first = doc.line_range(st.top_line).map_or(doc.len(), |r| r.start);
@@ -1036,30 +1106,31 @@ pub fn show(
             };
 
             if line == cursor_line && sel.is_empty() && st.block.is_none() {
-                text_painter.rect_filled(row_rect, 0.0, line_bg);
+                text_painter.rect_filled(row_rect, 0.0, pal.current_line);
             }
+            // Where this row's text is selected, for the selected-text colour.
+            let mut sel_rect = None;
             if let Some(b) = st.block
                 && b.lines().contains(&line)
             {
                 let cols = b.cols();
                 let x0 = text_x + cols.start as f32 * m.char_w;
                 if cols.is_empty() {
-                    let color = if focused {
-                        v.text_cursor.stroke.color
-                    } else {
-                        v.weak_text_color()
-                    };
                     text_painter.line_segment(
                         [pos2(x0, y + 1.0), pos2(x0, y + m.row_h - 1.0)],
-                        Stroke::new(2.0, color),
+                        Stroke::new(2.0, cursor_color),
                     );
                 } else {
                     let x1 = text_x + cols.end as f32 * m.char_w;
                     let r = Rect::from_min_max(pos2(x0, y), pos2(x1, y + m.row_h));
-                    text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
+                    text_painter.rect_filled(r, 0.0, pal.selection);
+                    sel_rect = Some(r);
                 }
             }
-            for (list, color) in [(&word_hits, word_color), (&search_hits, match_color)] {
+            for (list, color) in [
+                (&word_hits, pal.word_match),
+                (&search_hits, pal.search_match),
+            ] {
                 for h in list
                     .iter()
                     .filter(|h| h.end > lv.start && h.start < row_end)
@@ -1076,11 +1147,19 @@ pub fn show(
                 } else if !last && sel.end >= row_end {
                     r.max.x = text_x + lv.end_x();
                 }
-                text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
+                text_painter.rect_filled(r, 0.0, pal.selection);
+                sel_rect = Some(r);
             }
             widest = widest.max(lv.end_x());
             let gy = y + (m.row_h - lv.galley.size().y) / 2.0;
             text_painter.galley(pos2(text_x, gy), lv.galley.clone(), m.text_color);
+            // Selected text in its own colour: the row drawn again on top,
+            // clipped to the selection.
+            if let (Some(color), Some(r)) = (pal.selected_text, sel_rect) {
+                text_painter
+                    .with_clip_rect(r.intersect(text_rect))
+                    .galley_with_override_text_color(pos2(text_x, gy), lv.galley.clone(), color);
+            }
             if (line, k) == cursor_row {
                 cursor_at = Some(pos2(text_x + lv.x_of(st.cursor), y));
             }
@@ -1088,16 +1167,16 @@ pub fn show(
             // Number and bookmark on a line's first row only.
             if k == 0 {
                 let num_color = if line == cursor_line {
-                    v.text_color()
+                    pal.text
                 } else {
-                    v.weak_text_color()
+                    pal.line_number
                 };
                 let mark_at = pos2(marks.center().x, y + m.row_h / 2.0);
                 let radius = (marks_w.min(m.row_h) * 0.3).max(2.0);
                 if doc.is_bookmarked(line) {
-                    painter.circle_filled(mark_at, radius, mark_color);
+                    painter.circle_filled(mark_at, radius, pal.bookmark);
                 } else if hover_mark == Some(line) {
-                    painter.circle_stroke(mark_at, radius, Stroke::new(1.0, mark_color));
+                    painter.circle_stroke(mark_at, radius, Stroke::new(1.0, pal.bookmark));
                 }
                 painter.text(
                     pos2(marks.left() - TEXT_PAD, y + m.row_h / 2.0),
@@ -1117,19 +1196,14 @@ pub fn show(
     if st.block.is_none()
         && let Some(at) = cursor_at
     {
-        let color = if focused {
-            v.text_cursor.stroke.color
-        } else {
-            v.weak_text_color()
-        };
         text_painter.line_segment(
             [pos2(at.x, at.y + 1.0), pos2(at.x, at.y + m.row_h - 1.0)],
-            Stroke::new(2.0, color),
+            Stroke::new(2.0, cursor_color),
         );
     }
 
     // Scrollbar.
-    painter.rect_filled(scrollbar, 0.0, v.extreme_bg_color);
+    painter.rect_filled(scrollbar, 0.0, pal.background);
     if max_top > 0 {
         let top = scrollbar.top() + thumb_y(st.top_line);
         let thumb = Rect::from_min_size(
@@ -1144,11 +1218,11 @@ pub fn show(
         painter.rect_filled(thumb, 3.0, color);
     }
     st.content_w = widest;
-    painter.rect_filled(hscrollbar, 0.0, v.extreme_bg_color);
+    painter.rect_filled(hscrollbar, 0.0, pal.background);
     painter.rect_filled(
         Rect::from_min_max(hscrollbar.right_top(), rect.max),
         0.0,
-        gutter_bg,
+        pal.gutter,
     );
     if max_scroll_x > 0.0 && !wrap {
         let left = hscrollbar.left() + thumb_x(st.scroll_x);
@@ -1585,6 +1659,33 @@ mod tests {
             .zip(ends)
             .map(|(&a, b)| chars[a..b].iter().collect())
             .collect()
+    }
+
+    #[test]
+    fn chosen_colors_replace_the_theme_ones() {
+        let dark = egui::Visuals::dark();
+        let theme = Palette::new(&dark, &ColorOverrides::new());
+        assert_eq!(theme.text, dark.text_color());
+        assert_eq!(theme.selected_text, None);
+        assert_eq!(theme.get(ColorItem::SelectedText), theme.text);
+
+        let mut chosen = ColorOverrides::new();
+        chosen.insert("text".into(), [200, 10, 10, 255]);
+        chosen.insert("selected_text".into(), [1, 2, 3, 255]);
+        chosen.insert("background".into(), [250, 250, 240, 255]);
+        chosen.insert("from_a_newer_dnp".into(), [9, 9, 9, 9]);
+        let p = Palette::new(&dark, &chosen);
+        assert_eq!(p.text, Color32::from_rgb(200, 10, 10));
+        assert_eq!(p.selected_text, Some(Color32::from_rgb(1, 2, 3)));
+        assert_eq!(p.background, Color32::from_rgb(250, 250, 240));
+        // Shades derived from text and background follow the chosen ones.
+        assert_ne!(p.current_line, theme.current_line);
+        assert_ne!(p.gutter, theme.gutter);
+        assert_eq!(p.selection, theme.selection);
+        // Translucent highlights keep their alpha.
+        chosen.insert("search_match".into(), [255, 0, 0, 100]);
+        let p = Palette::new(&dark, &chosen);
+        assert_eq!(p.search_match.to_srgba_unmultiplied(), [255, 0, 0, 100]);
     }
 
     #[test]
