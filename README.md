@@ -121,6 +121,13 @@ Files are editable once line indexing finishes (shown in the status bar).
 - Macros record typing, editing keys and clipboard actions (not mouse
   clicks or searches). Macro → Run a Macro Multiple Times runs it N times
   or until the end of the file. The last macro is kept across restarts.
+- Unsaved changes survive closing dnp, like Notepad++: Exit does not ask
+  to save, and the next start brings every tab back, new files included,
+  still unsaved. Undo leads back to the file as it is on disk. The text is
+  backed up every 7 seconds to `~/.local/share/dnp/backup/`, so a crash or
+  power loss loses at most those seconds. Tabs over 64 MiB are not backed
+  up and are asked about on exit. Turn it off with File → Keep Unsaved
+  Changes on Exit.
 - Files changed by another program are noticed within 2 seconds: a bar
   offers Reload or Keep mine. With "Always reload unmodified files" they
   reload silently, following the end of the file like `tail -f` when the

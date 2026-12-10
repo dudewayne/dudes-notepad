@@ -24,11 +24,18 @@ pub struct Settings {
     pub last_macro: String,
     /// Language picked by hand for a file, most recent first.
     pub languages: Vec<(PathBuf, String)>,
+    /// Ask to save every unsaved tab on exit instead of keeping the
+    /// unsaved text for the next start (off: dnp keeps it, like Notepad++).
+    pub ask_to_save_on_exit: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SessionFile {
+    /// Empty for a new file that was never saved.
     pub path: PathBuf,
+    /// Backup holding the tab's unsaved text (see `backup.rs`).
+    pub backup: Option<String>,
     pub cursor: usize,
     pub top_line: usize,
 }

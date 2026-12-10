@@ -19,6 +19,7 @@ mod disk;
 mod encoding;
 mod macros;
 mod search;
+mod unsaved;
 use search::{Action, SearchPanel, SearchUi};
 
 /// How long status-bar messages stay visible.
@@ -41,6 +42,12 @@ struct Tab {
     disk_notice: Option<dnp_core::DiskState>,
     /// The bar already said that text was lost to a truncated file.
     lost_warned: bool,
+    /// Name of the backup holding this tab's unsaved text.
+    backup: Option<String>,
+    /// What the backup was last written for.
+    backed_up: Option<unsaved::BackupKey>,
+    /// Restored text waiting for the document to become editable.
+    pending: Option<unsaved::Pending>,
 }
 
 /// The language the user picked for a tab.
@@ -160,6 +167,9 @@ pub struct DnpApp {
     /// Files dropped under Wayland (winit only reports them on X11).
     wayland_drops: Option<crate::wayland_dnd::Drops>,
     last_disk_check: std::time::Instant,
+    /// Where unsaved text is kept between runs; `None` if unavailable.
+    backups: Option<crate::backup::Store>,
+    last_backup: Instant,
 }
 
 impl DnpApp {
@@ -184,6 +194,8 @@ impl DnpApp {
             macros: macros::Macros::default(),
             wayland_drops: wayland_drops(cc),
             last_disk_check: std::time::Instant::now(),
+            backups: Self::open_backups(),
+            last_backup: Instant::now(),
         };
         app.macros = macros::Macros::from_saved(&app.settings.last_macro);
         app.push_tab(Document::new_empty());
@@ -192,13 +204,17 @@ impl DnpApp {
         let session = std::mem::take(&mut app.settings.session);
         let mut session_active = None;
         for (i, f) in session.iter().enumerate() {
-            if f.path.is_file() && app.open(f.path.clone()) {
-                app.tab().view.restore(f.cursor, f.top_line);
-                if i == app.settings.session_active {
-                    session_active = Some(app.active);
-                }
+            // A tab with unsaved text comes back from its backup.
+            let restored = f.backup.as_deref().is_some_and(|b| app.restore_backup(b))
+                || (f.path.is_file() && app.open(f.path.clone()) && {
+                    app.tab().view.restore(f.cursor, f.top_line);
+                    true
+                });
+            if restored && i == app.settings.session_active {
+                session_active = Some(app.active);
             }
         }
+        app.restore_orphans();
         if let Some(a) = session_active {
             app.active = a;
         }
@@ -241,6 +257,9 @@ impl DnpApp {
             syntax: None,
             disk_notice: None,
             lost_warned: false,
+            backup: None,
+            backed_up: None,
+            pending: None,
         });
         self.active = self.tabs.len() - 1;
     }
@@ -257,11 +276,7 @@ impl DnpApp {
         }
         match Document::open_with_notify(&path, self.repaint_fn()) {
             Ok(doc) => {
-                // Replace an untouched empty tab, like Notepad++ does.
-                let t = &self.tabs[self.active];
-                if t.doc.path().is_none() && t.doc.is_empty() && !t.doc.is_modified() {
-                    self.tabs.remove(self.active);
-                }
+                self.drop_blank_tab();
                 self.push_tab(doc);
                 self.settings.add_recent(&path);
                 self.report_decoding(self.active);
@@ -271,6 +286,17 @@ impl DnpApp {
                 self.notify(e.to_string());
                 false
             }
+        }
+    }
+
+    /// Removes the active tab if it is an untouched new one, like
+    /// Notepad++ does when a file opens.
+    fn drop_blank_tab(&mut self) {
+        let t = &self.tabs[self.active];
+        if t.doc.path().is_none() && t.doc.is_empty() && !t.doc.is_modified() && t.pending.is_none()
+        {
+            self.tabs.remove(self.active);
+            self.active = self.active.min(self.tabs.len().saturating_sub(1));
         }
     }
 
@@ -440,6 +466,7 @@ impl DnpApp {
     }
 
     fn close(&mut self, i: usize) {
+        self.forget_backup(i);
         self.tabs.remove(i);
         if self.tabs.is_empty() {
             self.push_tab(Document::new_empty());
@@ -457,7 +484,9 @@ impl DnpApp {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if !self.exiting {
-                // Remember the session before tabs start closing.
+                // Keep unsaved text, then remember the session before tabs
+                // start closing.
+                self.back_up_now();
                 self.record_session();
                 self.exiting = true;
             }
@@ -468,7 +497,12 @@ impl DnpApp {
         if self.tabs.iter().any(|t| t.doc.is_saving()) {
             return; // poll_tabs moves on when the saves finish
         }
-        match self.tabs.iter().position(|t| t.doc.is_modified()) {
+        // Only what could not be kept is asked about.
+        match self
+            .tabs
+            .iter()
+            .position(|t| t.doc.is_modified() && !self.is_kept(t))
+        {
             Some(i) => {
                 self.active = i;
                 self.prompt = Some(self.tabs[i].id);
@@ -481,21 +515,19 @@ impl DnpApp {
     }
 
     fn record_session(&mut self) {
+        let in_session = |t: &&Tab| t.doc.path().is_some() || t.backup.is_some();
         self.settings.session = self
             .tabs
             .iter()
-            .filter_map(|t| {
-                Some(SessionFile {
-                    path: t.doc.path()?.to_owned(),
-                    cursor: t.view.cursor,
-                    top_line: t.view.top_line(),
-                })
+            .filter(in_session)
+            .map(|t| SessionFile {
+                path: t.doc.path().map(ToOwned::to_owned).unwrap_or_default(),
+                backup: t.backup.clone(),
+                cursor: t.view.cursor,
+                top_line: t.view.top_line(),
             })
             .collect();
-        let before_active = self.tabs[..self.active]
-            .iter()
-            .filter(|t| t.doc.path().is_some())
-            .count();
+        let before_active = self.tabs[..self.active].iter().filter(in_session).count();
         self.settings.session_active = before_active;
     }
 
@@ -577,6 +609,16 @@ impl DnpApp {
                 ui.separator();
                 if item(ui, "Close", "Ctrl+W") {
                     self.request_close(self.active);
+                }
+                let mut keep = !self.settings.ask_to_save_on_exit;
+                if ui
+                    .checkbox(&mut keep, "Keep Unsaved Changes on Exit")
+                    .on_hover_text(
+                        "Exit without asking to save: unsaved tabs come back unsaved on the next start",
+                    )
+                    .changed()
+                {
+                    self.settings.ask_to_save_on_exit = !keep;
                 }
                 if ui.button("Exit").clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -855,6 +897,11 @@ impl DnpApp {
 impl eframe::App for DnpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_tabs();
+        self.apply_pending();
+        self.drop_stale_backups();
+        if self.last_backup.elapsed() >= crate::backup::INTERVAL {
+            self.back_up(false);
+        }
         self.poll_dialog();
         self.poll_search();
         self.check_disk(ui.ctx());
@@ -927,6 +974,9 @@ impl eframe::App for DnpApp {
         if busy {
             ui.ctx().request_repaint_after(PROGRESS_TICK);
         }
+        if let Some(due) = self.backup_due() {
+            ui.ctx().request_repaint_after(due);
+        }
         if let Some((_, t)) = &self.message {
             ui.ctx()
                 .request_repaint_after(MESSAGE_TTL.saturating_sub(t.elapsed()));
@@ -937,6 +987,9 @@ impl eframe::App for DnpApp {
         // Before winit closes the Wayland connection it shares.
         if let Some(d) = &mut self.wayland_drops {
             d.stop();
+        }
+        if let Some(store) = &self.backups {
+            store.flush();
         }
     }
 

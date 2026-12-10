@@ -1,6 +1,7 @@
 //! dnp — Dude's NotePad.
 
 mod app;
+mod backup;
 mod editor;
 mod settings;
 mod wayland_dnd;
