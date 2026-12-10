@@ -1,18 +1,70 @@
-# dnp — Dude's NotePad
+# dnp — Dude's Notepad
 
-A fast, Notepad++-style text editor for Linux, written in Rust with egui.
-Built from the ground up to open very large (multi-GB) files instantly.
+A fast, Notepad++-style text editor for Linux, written in Rust with
+[egui](https://github.com/emilk/egui). It opens very large files, many
+gigabytes, instantly, and stays responsive while you edit them.
 
-## Build & run
+- **Huge files.** Files are memory-mapped, not read in, so opening takes
+  the same time at 1 KB and 10 GB.
+- **Notepad++ habits.** Tabs, unsaved changes kept across restarts, one
+  window, bookmarks, smart highlighting, column editing, macros.
+- **Syntax highlighting** for 17 languages, including code embedded in
+  other languages.
+- **Linux native.** X11 and Wayland, light and dark themes that follow the
+  desktop, `.deb`/`.rpm`/Arch packages.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+
+## Contents
+
+- [Install](#install)
+- [Build from source](#build-from-source)
+- [Using dnp](#using-dnp)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Features](#features)
+- [Settings and files](#settings-and-files)
+- [How large files stay fast](#how-large-files-stay-fast)
+- [Development](#development)
+- [License](#license)
+
+## Install
+
+Each [release](https://github.com/dudewayne/dudes-notepad/releases) has
+packages for x86-64. They need glibc 2.35 or newer (Ubuntu 22.04, Debian 12,
+Fedora 36 and later).
+
+| Distribution | Package | Install with |
+|---|---|---|
+| Debian, Ubuntu, Mint | `dnp_VERSION-1_amd64.deb` | `sudo apt install ./dnp_VERSION-1_amd64.deb` |
+| Fedora, openSUSE | `dnp-VERSION-1.x86_64.rpm` | `sudo dnf install ./dnp-VERSION-1.x86_64.rpm` |
+| Arch, Manjaro | `dnp-VERSION-1-x86_64.pkg.tar.zst` | `sudo pacman -U dnp-VERSION-1-x86_64.pkg.tar.zst` |
+
+`SHA256SUMS` lists the checksum of every package. To check a download:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+The packages add dnp to the applications menu.
+
+## Build from source
+
+You need Rust 1.88 or newer (edition 2024) from [rustup](https://rustup.rs),
+a C compiler and `pkg-config`. On Debian or Ubuntu:
+
+```bash
+sudo apt install build-essential pkg-config
+```
+
+Then build and run:
 
 ```bash
 cargo run --release -- path/to/file.txt
 ```
 
-The binary ends up at `target/release/dnp`.
-
-To install it for your user, with a menu entry and icon (`~/.local/bin`,
-`~/.local/share/applications`, `~/.local/share/icons`):
+The binary is `target/release/dnp`. To install it for your user, with a
+menu entry and icon in `~/.local/bin`, `~/.local/share/applications` and
+`~/.local/share/icons`:
 
 ```bash
 scripts/install.sh
@@ -20,49 +72,21 @@ scripts/install.sh
 
 `scripts/install.sh --uninstall` removes those files again.
 
-## Releases
+## Using dnp
 
-Each release on GitHub has a `.deb` (Debian, Ubuntu, Mint), an `.rpm`
-(Fedora, openSUSE) and an Arch package (`.pkg.tar.zst`), plus `SHA256SUMS`.
-They need glibc 2.35 or newer (Ubuntu 22.04 and later).
+```text
+dnp [--new-instance] [--] [FILE…]
+```
 
-To make a release:
+- `dnp FILE…` opens the files. If dnp is already running on the same
+  display, the files open as tabs in that window, which comes to the front.
+- `--new-instance` always opens a new window.
+- `--` ends the options, for file names that start with `-`.
 
-1. Raise `version` in the root `Cargo.toml` (e.g. to `0.2.0`), run
-   `cargo build` so `Cargo.lock` follows, and commit.
-2. Tag the commit and push the tag:
+Files are editable once line indexing finishes. For a very large file the
+status bar shows the progress.
 
-   ```bash
-   git tag -s v0.2.0 -m "dnp 0.2.0"
-   git push origin v0.2.0
-   ```
-
-The workflow in `.github/workflows/release.yml` runs the tests, builds the
-packages and publishes the release; it refuses a tag that does not match
-the version. Running the workflow by hand (Actions → Release → Run
-workflow) builds the packages as downloadable artifacts without
-publishing anything.
-
-## Layout
-
-- `crates/dnp-core` — GUI-independent text engine: memory-mapped sources,
-  piece table, background line indexing, encoding/line-ending detection,
-  search (regex, windowed scanning, find in files).
-- `crates/dnp-syntax` — tree-sitter syntax highlighting: language detection,
-  incremental background parsing, embedded languages, highlight queries
-  per visible range.
-- `crates/dnp` — the egui application (`dnp` executable).
-
-## How large files stay fast
-
-1. Files are memory-mapped, not read; opening is O(1).
-2. Edits go into a piece table; the original file is never copied.
-3. Line starts are indexed on a background thread; scanned pages are released.
-4. Only the visible lines are fetched and drawn.
-5. Searches scan a snapshot in 8 MiB windows on a background thread and
-   release pages as they go; Replace All is applied as one piece-table edit.
-
-## Keyboard
+## Keyboard shortcuts
 
 | Keys | Action |
 |---|---|
@@ -70,95 +94,208 @@ publishing anything.
 | Ctrl+S / Ctrl+Shift+S | Save / save as |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo |
-| Ctrl+X / C / V, Ctrl+A | Clipboard, select all |
+| Ctrl+X / Ctrl+C / Ctrl+V | Cut / copy / paste |
+| Ctrl+A | Select all |
 | Ctrl+D | Duplicate line |
 | Ctrl+F / Ctrl+H / Ctrl+Shift+F | Find / replace / find in files |
 | F3 / Shift+F3 | Find next / previous |
 | Ctrl+G | Go to line |
+| Ctrl+F2 | Toggle a bookmark |
+| F2 / Shift+F2 | Next / previous bookmark |
+| Alt+Z | Word wrap on/off |
+| Ctrl+Plus / Ctrl+Minus / Ctrl+0, Ctrl+wheel | Zoom in / out / reset |
 | Alt+drag, Alt+Shift+arrows | Column (rectangular) selection |
-| Ctrl+Shift+R / Ctrl+Shift+P | Record macro (start/stop) / play it back |
-| Ctrl+←/→, Ctrl+Backspace/Delete | Word motion / word delete |
+| Ctrl+Shift+R / Ctrl+Shift+P | Record a macro (start/stop) / play it back |
+| Ctrl+←/→, Ctrl+Backspace/Delete | Move / delete by word |
 | Home (twice) | First non-blank, then column 0 |
 | Ctrl+↑/↓ | Scroll without moving the cursor |
 
-Files are editable once line indexing finishes (shown in the status bar).
-
-## Behaviour
-
-- Saving runs in the background from a snapshot: keep typing while a large
-  file is written. It writes a temp file and renames it over the original.
-- File dialogs run off the UI thread (desktop portal).
-- Open files, cursor and scroll positions, recent files and the window
-  geometry are restored on the next start. Stored in `~/.local/share/dnp/`.
-- Search modes: Normal, Extended (`\n \r \t \0 \\ \xHH`) and Regular
-  expression (Rust `regex` syntax, `^`/`$` per line; replace with `$1` or
-  `\1`). Every search runs in the background and can be stopped; matches
-  are highlighted while the Find window or results are open. A match is
-  found in full up to 64 KiB long.
-- Replace All is a single undo step. Find in Files skips binary files and
-  hidden folders (unless asked); filters look like `*.rs *.toml !*.lock`.
-- Encodings: UTF-8 (with or without BOM), UTF-16 (with or without BOM)
-  and the common legacy encodings (Windows-125x, ISO-8859-x, KOI8, Shift_JIS,
-  GBK, Big5, EUC-KR, …) are detected, edited as text and saved back in the
-  same encoding. Encoding → Reopen with Encoding reads a file differently;
-  Encoding → Convert to picks what the next save writes. A save that hits a
-  character the encoding cannot store fails and leaves the file as it was.
-  Files that are not UTF-8 are decoded into memory when opened.
-- Syntax highlighting (tree-sitter) for Bash, C, C++, CSS, Go, HTML, Java,
-  JavaScript, JSON, Markdown, Python, Rust, TOML, TypeScript/TSX, XML and
-  YAML, including embedded languages: scripts and styles in HTML, code
-  blocks, inline markup and HTML in Markdown, macro bodies in Rust. The
-  language comes from the file name or a `#!` line; override it in the
-  Language menu (the choice is remembered per file). Parsing is
-  incremental and runs in the background; only the visible lines are
-  queried. Files over 4 MiB (Markdown: 1 MiB, its grammar is slower) are
-  shown as plain text, since a parse tree needs about 45 bytes per source
-  byte.
-- Zoom the editor text with Ctrl+mouse wheel, Ctrl+Plus/Minus (Ctrl+0
-  for 100%) or the slider under View, from 30% to 400%. Menus keep their
-  size; the level is remembered and shown in the status bar when not 100%.
-- Word wrap (View → Word Wrap or Alt+Z): long lines wrap at the window
-  edge, at spaces where possible. Column selection is off while wrapping.
-- Right-click in the text for Undo, Redo, Cut, Copy, Paste, Delete and Select All.
-- Selecting a whole word (for example with a double-click) highlights its
-  other occurrences on screen, ignoring case; turn it off in Preferences.
-- Bookmarks: click the margin next to a line number (or press Ctrl+F2) to
-  mark a line; F2 and Shift+F2 jump to the next and previous one, and
-  Search → Bookmarks clears them. Bookmarks move with their lines as you
-  edit and are kept with the session.
+Mouse:
+- Right-click the text for Undo, Redo, Cut, Copy, Paste, Delete and Select
+  All.
+- Double-click selects a word, and triple-click selects a line.
+- Click a line number to select that line.
+- Click the margin next to it to toggle a bookmark.
 - Double-click empty space in the tab bar for a new tab.
-- One window by default, like Notepad++: `dnp FILE…` while dnp runs on
-  the same display opens the files as tabs in the running window and
-  brings it to the front. Allow more windows under Settings → Preferences,
-  or start one with `dnp --new-instance`.
-- Settings → Preferences gathers every setting in one window: theme, text
-  zoom, column selection mode, one or more windows, keeping unsaved
-  changes on exit and reloading changed files. Changes apply at once and are remembered.
-- Light and dark themes: View → Theme follows the desktop by default
-  (read from the freedesktop settings portal, which GNOME, KDE, Cinnamon
-  and others fill in) and switches live when the desktop does; Light or
-  Dark can also be picked by hand. Without a portal dnp stays dark.
-- Column selection: typing, Backspace, Delete, cut, copy and paste act on
-  every line of the block, as one undo step. A copied block pastes back as
-  columns (short lines are padded). If your desktop uses Alt+drag to move
-  windows, turn on Edit → Column Selection Mode instead.
-- Macros record typing, editing keys and clipboard actions (not mouse
-  clicks or searches). Macro → Run a Macro Multiple Times runs it N times
-  or until the end of the file. The last macro is kept across restarts.
-- Unsaved changes survive closing dnp, like Notepad++: Exit does not ask
-  to save, and the next start brings every tab back, new files included,
-  still unsaved. Undo leads back to the file as it is on disk. The text is
-  backed up every 7 seconds to `~/.local/share/dnp/backup/`, so a crash or
-  power loss loses at most those seconds. Tabs over 64 MiB are not backed
-  up and are asked about on exit. Turn it off with File → Keep Unsaved
-  Changes on Exit.
-- Files changed by another program are noticed within 2 seconds: a bar
-  offers Reload or Keep mine. With "Always reload unmodified files" they
-  reload silently, following the end of the file like `tail -f` when the
-  cursor is there. Deleted files can be kept open (saving writes them again).
-- If another program cuts an open file short in place, the lost part reads
-  as NUL characters instead of crashing dnp, and the bar says so: Reload
-  to see the file as it is now.
-- Runs natively on X11 and Wayland. Files can be dropped onto the window
-  on both (on Wayland dnp listens for drops itself, since winit 0.30 does
-  not report them there).
+
+## Features
+
+### Editing
+
+- **Unsaved changes survive closing dnp**, as in Notepad++. Exit does not
+  ask to save, and the next start brings every tab back, still unsaved,
+  new files included. Undo leads back to the file as it is on disk.
+  - The text is backed up every 7 seconds, so a crash or power loss loses
+    at most those seconds.
+  - Tabs over 64 MiB are not backed up; dnp asks about them on exit
+    instead.
+  - Turn this off with File → Keep Unsaved Changes on Exit.
+- **Word wrap** (View → Word Wrap or Alt+Z) breaks long lines at the window
+  edge, after a space where possible. The arrow keys, PageUp/PageDown and
+  the wheel move by screen rows. Column selection is off while wrapping.
+- **Bookmarks** mark lines in the margin beside the line numbers. They
+  move with their lines as you edit and are kept with the session. Search
+  → Bookmarks has the commands, including Clear All.
+- **Smart highlighting.** Selecting a whole word highlights its other
+  occurrences on screen, ignoring case.
+- **Column selection.** Typing, Backspace, Delete, cut, copy and paste act
+  on every line of the block, as one undo step.
+  - A copied block pastes back as columns; short lines are padded.
+  - If your desktop uses Alt+drag to move windows, turn on Edit → Column
+    Selection Mode instead.
+- **Macros** record typing, editing keys and clipboard actions, but not
+  mouse clicks or searches. Macro → Run a Macro Multiple Times runs one N
+  times or to the end of the file. The last macro is kept across restarts.
+- **Background saving.** dnp saves from a snapshot, so you can keep typing
+  while a large file is written. It writes a temporary file and renames it
+  over the original.
+
+### Search
+
+- Three modes:
+  - **Normal**: the text as typed.
+  - **Extended**: also `\n \r \t \0 \\ \xHH`.
+  - **Regular expression**: Rust [`regex`](https://docs.rs/regex) syntax,
+    with `^`/`$` matching per line. Replacements can use `$1` or `\1`.
+- Every search runs in the background and can be stopped. Matches are
+  highlighted while the Find window or the results are open. A single match
+  can be up to 64 KiB long.
+- Replace All is one undo step.
+- Find in Files skips binary files and, unless asked, hidden folders.
+  Filters look like `*.rs *.toml !*.lock`.
+
+### Syntax highlighting
+
+- Uses tree-sitter for Bash, C, C++, CSS, Go, HTML, Java, JavaScript, JSON,
+  Markdown, Python, Rust, TOML, TypeScript/TSX, XML and YAML.
+- Highlights embedded languages: scripts and styles in HTML; code blocks,
+  inline markup and HTML in Markdown; macro bodies in Rust.
+- Picks the language from the file name or a `#!` line. You can override it
+  in the Language menu, and the choice is remembered per file.
+- Files over 4 MiB are shown as plain text (over 1 MiB for Markdown, whose
+  grammar is slower), because a parse tree needs about 45 bytes per byte of
+  source.
+
+### Encodings
+
+- Detects, edits and saves back UTF-8 (with or without BOM), UTF-16 (with or
+  without BOM) and the common legacy encodings (Windows-125x, ISO-8859-x,
+  KOI8, Shift_JIS, GBK, Big5, EUC-KR and more).
+- Encoding → Reopen with Encoding reads a file as another encoding.
+  Encoding → Convert to picks what the next save writes.
+- If a save hits a character the encoding cannot store, the save fails and
+  the file stays as it was.
+- Files that are not UTF-8 are decoded into memory when opened, so they do
+  not get the huge-file treatment.
+
+### Files changed by other programs
+
+- dnp notices changes within 2 seconds, and a bar offers Reload or Keep
+  mine.
+- With "Always reload unmodified files" (on the bar, or in Preferences),
+  unmodified files reload silently. If the cursor is at the end, dnp follows the end of the file
+  like `tail -f`.
+- Deleted files can stay open; saving writes them again.
+- If another program cuts an open file short, the lost part reads as NUL
+  characters instead of crashing dnp. Reload shows the file as it is now.
+
+### Look and windows
+
+- **Themes.** View → Theme follows the desktop's light or dark setting by
+  default and switches live when it changes. It reads the freedesktop
+  settings portal, which GNOME, KDE, Cinnamon and others fill in; without
+  a portal dnp stays dark.
+- **Zoom** from 30% to 400%. Menus keep their size, and the zoom level
+  shows in the status bar when it is not 100%.
+- **One window** by default; Preferences can allow more.
+- Runs natively on **X11 and Wayland**, including files dropped onto the
+  window. On Wayland dnp listens for drops itself, since winit 0.30 does
+  not report them there.
+
+## Settings and files
+
+Settings → Preferences gathers every setting in one window:
+- theme
+- zoom
+- word wrap
+- smart highlighting
+- column selection mode
+- more than one window
+- keeping unsaved changes on exit
+- reloading changed files
+
+Changes apply at once.
+
+dnp keeps its data in `~/.local/share/dnp/`:
+
+| Path | Holds |
+|---|---|
+| `app.ron` | Settings, open files with cursor, scroll and bookmarks, recent files, window size, last macro |
+| `backup/` | Unsaved text of open tabs |
+
+Files open on exit, and their cursor and scroll positions, come back on the
+next start.
+
+## How large files stay fast
+
+1. Files are memory-mapped, not read. Opening is O(1).
+2. Edits go into a piece table. The original file is never copied.
+3. Line starts are indexed on a background thread. Scanned pages are
+   released again.
+4. Scrolling is tracked as a line number, never as a pixel offset over the
+   whole file. Only the visible lines are fetched, laid out (and wrapped)
+   and drawn.
+5. Searches scan a snapshot in 8 MiB windows on a background thread and
+   release pages as they go. Replace All is applied as one piece-table
+   edit.
+6. Syntax highlighting parses incrementally in the background, and only
+   the visible lines are queried.
+
+## Development
+
+The workspace has three crates:
+
+- `crates/dnp-core` is the text engine, with no GUI code: memory-mapped
+  sources, the piece table, background line indexing, encoding and
+  line-ending detection, search, bookmarks.
+- `crates/dnp-syntax` is tree-sitter highlighting: language detection,
+  incremental background parsing, embedded languages, queries per visible
+  range.
+- `crates/dnp` is the egui application, the `dnp` executable.
+
+Before sending a change:
+
+```bash
+cargo fmt --check
+cargo clippy --workspace --all-targets
+cargo test --workspace
+```
+
+### Making a release
+
+1. Under `## [Unreleased]` in `CHANGELOG.md`, describe the changes. Then
+   rename that section to the new version and date, and add a fresh empty
+   `## [Unreleased]` above it.
+2. Raise `version` in the root `Cargo.toml` and the two path dependencies
+   in `crates/dnp/Cargo.toml`. Run `cargo build`, so `Cargo.lock` follows,
+   and commit.
+3. Tag the commit and push the tag:
+
+   ```bash
+   git tag -s v0.3.0 -m "dnp 0.3.0"
+   git push origin v0.3.0
+   ```
+
+The workflow in `.github/workflows/release.yml` then:
+- runs the tests;
+- builds the packages in an Ubuntu 22.04 container;
+- publishes the release, with the version's changelog section as its notes.
+
+It refuses a tag that doesn't match the version, or a version with no
+changelog section. Running the workflow by hand (Actions → Release → Run
+workflow) builds the packages as downloadable artifacts without publishing
+anything.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

@@ -1,0 +1,87 @@
+# Changelog
+
+All notable changes to dnp are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and dnp uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- **Word wrap.** View → Word Wrap, Alt+Z or Preferences → Editing (off by
+  default). Long lines break at the window edge, after a space where
+  possible. The arrow keys, PageUp/PageDown and the mouse wheel move by
+  screen rows. Large files stay fast, because only the visible lines are
+  wrapped.
+- **Bookmarks.** Click the new margin next to the line numbers, or press
+  Ctrl+F2, to mark a line. F2 and Shift+F2 jump to the next and previous
+  bookmark, and Search → Bookmarks can clear them all. Bookmarks move with
+  their lines as you edit and are kept with the session.
+- **Smart highlighting.** Selecting a whole word, for example with a
+  double-click, highlights its other occurrences on screen, ignoring case.
+  It can be turned off in Preferences.
+- **Right-click menu** in the text area with Undo, Redo, Cut, Copy, Paste,
+  Delete and Select All.
+- Double-clicking empty space in the tab bar opens a new tab.
+
+### Fixed
+
+- Release packages no longer pick up packages left over from earlier
+  builds. The v0.2.0 release briefly carried a stray 0.1.0 `.rpm`.
+
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- **Unsaved changes survive closing dnp**, as in Notepad++. Exit no longer
+  asks to save. The next start brings back every tab, new files included,
+  still unsaved. The text is backed up every 7 seconds, so a crash loses at
+  most a few seconds of work. File → Keep Unsaved Changes on Exit turns
+  this off.
+- **Zoom** the editor text with Ctrl+mouse wheel, Ctrl+Plus/Minus (Ctrl+0
+  for 100%) or the slider under View, from 30% to 400%.
+- **Light and dark themes.** By default dnp follows the desktop's setting
+  through the freedesktop portal and switches live when it changes. You can
+  also pick Light or Dark by hand under View → Theme.
+- **Settings → Preferences**, one window with every setting.
+- **About dialog** under Help, with the version, license and project link.
+- **One window per display** by default. `dnp FILE…` opens the files as
+  tabs in the running window and brings it to the front. More windows can
+  be allowed in Preferences, or started with `dnp --new-instance`.
+
+### Changed
+
+- The title bar reads "dnp - Dude's Notepad".
+
+## [0.1.0] - 2026-12-10
+
+First release.
+
+### Added
+
+- **Opens very large files** (many GB) instantly. Files are memory-mapped,
+  edits go into a piece table, lines are indexed in the background, and only
+  the visible lines are drawn.
+- Tabs, undo/redo, background saving, recent files, and session restore
+  with cursor and scroll positions.
+- **Find and replace** in Normal, Extended and Regular expression modes;
+  find in files; go to line. Every search runs in the background and can
+  be stopped.
+- **Syntax highlighting** (tree-sitter) for Bash, C, C++, CSS, Go, HTML,
+  Java, JavaScript, JSON, Markdown, Python, Rust, TOML, TypeScript/TSX,
+  XML and YAML, including languages embedded in another (for example
+  scripts in HTML, code blocks in Markdown).
+- **Column (rectangular) selection** and editing, macros, and reloading of
+  files changed on disk.
+- **Encodings:** UTF-8, UTF-16 and the common legacy encodings are
+  detected, edited and saved back as they were. Files can also be reopened
+  in, or converted to, another encoding.
+- Runs natively on X11 and Wayland, including files dropped onto the window.
+- `.deb`, `.rpm` and Arch packages for each release.
+
+[Unreleased]: https://github.com/dudewayne/dudes-notepad/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/dudewayne/dudes-notepad/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/dudewayne/dudes-notepad/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/dudewayne/dudes-notepad/releases/tag/v0.1.0
