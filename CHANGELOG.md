@@ -19,6 +19,12 @@ All notable changes to dnp are listed here. The format follows
 - **File → Save All** saves every modified file, asking for a name for each
   new one. **File → Close All** closes every tab, asking about unsaved ones.
 
+### Changed
+
+- New files are named "new 1", "new 2", "new 3" and so on, as in
+  Notepad++. A new file takes the lowest number no open new file uses, and
+  keeps its name across restarts.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

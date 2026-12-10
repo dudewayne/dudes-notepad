@@ -173,6 +173,8 @@ pub struct SessionFile {
     pub backup: Option<String>,
     /// Bookmarked lines (0-based).
     pub bookmarks: Vec<usize>,
+    /// The N of "new N", for a file never saved.
+    pub untitled: Option<u32>,
     pub cursor: usize,
     pub top_line: usize,
 }

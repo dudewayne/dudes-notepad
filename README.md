@@ -151,6 +151,8 @@ Mouse:
 - **Macros** record typing, editing keys and clipboard actions, but not
   mouse clicks or searches. Macro → Run a Macro Multiple Times runs one N
   times or to the end of the file. The last macro is kept across restarts.
+- **New files** are named "new 1", "new 2" and so on, as in Notepad++.
+  Each takes the lowest free number, and keeps its name across restarts.
 - **Save All and Close All** (File menu and toolbar). Save All saves
   every modified file and asks for a name for each new one. Close All
   closes every tab, asking about unsaved ones. Cancel stops either one.

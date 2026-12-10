@@ -197,6 +197,8 @@ pub struct Document {
     pub line_ending: LineEnding,
     /// Bookmarked lines (0-based).
     marks: BTreeSet<usize>,
+    /// Name shown while the document has no file ("new 1").
+    untitled: String,
 }
 
 impl Document {
@@ -282,6 +284,7 @@ impl Document {
             table: None,
             history: History::new(),
             marks: BTreeSet::new(),
+            untitled: "new".to_owned(),
             save_job: None,
             changes: None,
         }
@@ -369,7 +372,12 @@ impl Document {
             .as_deref()
             .and_then(Path::file_name)
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "new".to_owned())
+            .unwrap_or_else(|| self.untitled.clone())
+    }
+
+    /// Sets the name shown while the document has no file.
+    pub fn set_untitled_name(&mut self, name: impl Into<String>) {
+        self.untitled = name.into();
     }
 
     pub fn len(&self) -> usize {

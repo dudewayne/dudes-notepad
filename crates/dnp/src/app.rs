@@ -40,6 +40,9 @@ struct Tab {
     /// Close this tab once its running save succeeds.
     close_after_save: bool,
     lang: LangChoice,
+    /// The N of "new N" this tab was given (kept after a Save As, which
+    /// then frees the number).
+    untitled: Option<u32>,
     syntax: Option<Syntax>,
     /// The file changed or vanished on disk; waiting for the user.
     disk_notice: Option<dnp_core::DiskState>,
@@ -243,6 +246,9 @@ impl DnpApp {
                 });
             if restored {
                 app.tab().doc.set_bookmarks(f.bookmarks.iter().copied());
+                if let Some(n) = f.untitled {
+                    app.set_untitled_number(n);
+                }
             }
             if restored && i == app.settings.session_active {
                 session_active = Some(app.active);
@@ -315,7 +321,31 @@ impl DnpApp {
         move || ctx.request_repaint()
     }
 
-    fn push_tab(&mut self, doc: Document) {
+    /// The lowest N no open new file uses, for "new N" (as Notepad++).
+    fn free_untitled_number(&self) -> u32 {
+        let used: Vec<u32> = self
+            .tabs
+            .iter()
+            .filter(|t| t.doc.path().is_none())
+            .filter_map(|t| t.untitled)
+            .collect();
+        lowest_unused(&used)
+    }
+
+    /// Names the active tab "new `n`" (a number kept in the session).
+    fn set_untitled_number(&mut self, n: u32) {
+        let tab = self.tab();
+        if tab.doc.path().is_none() {
+            tab.untitled = Some(n);
+            tab.doc.set_untitled_name(format!("new {n}"));
+        }
+    }
+
+    fn push_tab(&mut self, mut doc: Document) {
+        let untitled = doc.path().is_none().then(|| self.free_untitled_number());
+        if let Some(n) = untitled {
+            doc.set_untitled_name(format!("new {n}"));
+        }
         self.next_id += 1;
         let lang = doc
             .path()
@@ -328,6 +358,7 @@ impl DnpApp {
             view: EditorState::default(),
             close_after_save: false,
             lang,
+            untitled,
             syntax: None,
             disk_notice: None,
             lost_warned: false,
@@ -662,6 +693,7 @@ impl DnpApp {
                 path: t.doc.path().map(ToOwned::to_owned).unwrap_or_default(),
                 backup: t.backup.clone(),
                 bookmarks: t.doc.bookmarks().iter().copied().collect(),
+                untitled: t.untitled.filter(|_| t.doc.path().is_none()),
                 cursor: t.view.cursor,
                 top_line: t.view.top_line(),
             })
@@ -1335,5 +1367,24 @@ fn human_size(bytes: usize) -> String {
         format!("{bytes} B")
     } else {
         format!("{v:.1} {}", UNITS[u])
+    }
+}
+
+/// The lowest number from 1 up that is not in `used`.
+fn lowest_unused(used: &[u32]) -> u32 {
+    (1..).find(|n| !used.contains(n)).expect("a free number")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lowest_unused;
+
+    #[test]
+    fn new_files_take_the_lowest_free_number() {
+        assert_eq!(lowest_unused(&[]), 1);
+        assert_eq!(lowest_unused(&[1, 2, 3]), 4);
+        // Closing "new 2" frees its number for the next new file.
+        assert_eq!(lowest_unused(&[1, 3]), 2);
+        assert_eq!(lowest_unused(&[3, 2]), 1);
     }
 }
