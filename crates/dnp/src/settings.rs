@@ -75,6 +75,8 @@ pub struct SessionFile {
     pub path: PathBuf,
     /// Backup holding the tab's unsaved text (see `backup.rs`).
     pub backup: Option<String>,
+    /// Bookmarked lines (0-based).
+    pub bookmarks: Vec<usize>,
     pub cursor: usize,
     pub top_line: usize,
 }

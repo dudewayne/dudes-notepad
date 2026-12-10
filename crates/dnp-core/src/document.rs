@@ -5,6 +5,7 @@
 //! are indexed in the background. Once indexing completes ([`Document::poll`])
 //! the piece table is built and the document becomes editable.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, BufWriter, Write};
 use std::ops::Range;
@@ -83,15 +84,19 @@ pub struct TextChange {
     pub new_end_pos: (usize, usize),
 }
 
-/// Applies `f` to the table and logs it as a change of `start..start+old_len`.
+/// Applies `f` to the table and logs it as a change of `start..start+old_len`;
+/// bookmarks move with their lines.
 fn tracked(
     table: &mut PieceTable,
     log: &mut Option<Vec<TextChange>>,
+    marks: &mut BTreeSet<usize>,
     start: usize,
     old_len: usize,
     f: impl FnOnce(&mut PieceTable),
 ) {
-    let Some(log) = log else { return f(table) };
+    if log.is_none() && marks.is_empty() {
+        return f(table);
+    }
     let pos = |t: &PieceTable, at: usize| {
         let line = t.line_of_offset(at);
         (line, at - t.line_range(line).map_or(0, |r| r.start))
@@ -100,14 +105,46 @@ fn tracked(
     let len_before = table.len();
     f(table);
     let new_end = start + old_len + table.len() - len_before;
+    let new_end_pos = pos(table, new_end);
+    if !marks.is_empty() {
+        *marks = move_marks(marks, start_pos, old_end_pos.0, new_end_pos.0);
+    }
+    let Some(log) = log else { return };
     log.push(TextChange {
         start,
         old_end: start + old_len,
         new_end,
         start_pos,
         old_end_pos,
-        new_end_pos: pos(table, new_end),
+        new_end_pos,
     });
+}
+
+/// Bookmarked lines after lines `start..=old_end` became `start..=new_end`.
+/// Lines after the change shift; removed lines leave their bookmark on the
+/// last line that remains; text inserted at the very start of a line
+/// pushes that line's bookmark down with it.
+fn move_marks(
+    marks: &BTreeSet<usize>,
+    (start, start_col): (usize, usize),
+    old_end: usize,
+    new_end: usize,
+) -> BTreeSet<usize> {
+    let shift = |l: usize| (l + new_end).saturating_sub(old_end);
+    marks
+        .iter()
+        .map(|&l| {
+            if l == start && start_col == 0 && old_end == start && new_end > start {
+                shift(l)
+            } else if l <= start {
+                l
+            } else if l > old_end {
+                shift(l)
+            } else {
+                l.min(new_end)
+            }
+        })
+        .collect()
 }
 
 /// What the file on disk looked like when last read or written.
@@ -158,6 +195,8 @@ pub struct Document {
     /// Some bytes were not valid in the file's encoding and became U+FFFD.
     lossy: bool,
     pub line_ending: LineEnding,
+    /// Bookmarked lines (0-based).
+    marks: BTreeSet<usize>,
 }
 
 impl Document {
@@ -242,6 +281,7 @@ impl Document {
             source,
             table: None,
             history: History::new(),
+            marks: BTreeSet::new(),
             save_job: None,
             changes: None,
         }
@@ -408,12 +448,19 @@ impl Document {
         let table = self.table.as_mut()?;
         let mut removed = Fragment::default();
         let mut inserted = Fragment::default();
-        tracked(table, &mut self.changes, range.start, range.len(), |t| {
-            removed = t.remove(range.clone());
-            if !text.is_empty() {
-                inserted = t.insert(range.start, text);
-            }
-        });
+        tracked(
+            table,
+            &mut self.changes,
+            &mut self.marks,
+            range.start,
+            range.len(),
+            |t| {
+                removed = t.remove(range.clone());
+                if !text.is_empty() {
+                    inserted = t.insert(range.start, text);
+                }
+            },
+        );
         // Runs of single-character typing or deleting undo as one step.
         let small = text.len() <= 4 && range.len() <= 4;
         let mergeable = small && (text.is_empty() || range.is_empty()) && !text.contains(&b'\n');
@@ -464,9 +511,16 @@ impl Document {
         let start = plan.edits[0].0.start;
         let old_len = plan.edits[plan.edits.len() - 1].0.end - start;
         let mut frags = None;
-        tracked(table, &mut self.changes, start, old_len, |t| {
-            frags = Some(t.replace_ranges(&plan.edits, &plan.repl));
-        });
+        tracked(
+            table,
+            &mut self.changes,
+            &mut self.marks,
+            start,
+            old_len,
+            |t| {
+                frags = Some(t.replace_ranges(&plan.edits, &plan.repl));
+            },
+        );
         let (old, new) = frags.expect("set by the closure");
         self.history.record(Edit::new(0, old, new), false);
         Some(plan.edits.len())
@@ -476,10 +530,17 @@ impl Document {
     pub fn undo(&mut self) -> Option<Range<usize>> {
         let table = self.table.as_mut()?;
         let e = self.history.pop_undo()?;
-        tracked(table, &mut self.changes, e.pos, e.inserted.len(), |t| {
-            t.remove(e.pos..e.pos + e.inserted.len());
-            t.insert_fragment(e.pos, &e.removed);
-        });
+        tracked(
+            table,
+            &mut self.changes,
+            &mut self.marks,
+            e.pos,
+            e.inserted.len(),
+            |t| {
+                t.remove(e.pos..e.pos + e.inserted.len());
+                t.insert_fragment(e.pos, &e.removed);
+            },
+        );
         Some(e.pos..e.pos + e.removed.len())
     }
 
@@ -487,11 +548,55 @@ impl Document {
     pub fn redo(&mut self) -> Option<Range<usize>> {
         let table = self.table.as_mut()?;
         let e = self.history.pop_redo()?;
-        tracked(table, &mut self.changes, e.pos, e.removed.len(), |t| {
-            t.remove(e.pos..e.pos + e.removed.len());
-            t.insert_fragment(e.pos, &e.inserted);
-        });
+        tracked(
+            table,
+            &mut self.changes,
+            &mut self.marks,
+            e.pos,
+            e.removed.len(),
+            |t| {
+                t.remove(e.pos..e.pos + e.removed.len());
+                t.insert_fragment(e.pos, &e.inserted);
+            },
+        );
         Some(e.pos..e.pos + e.inserted.len())
+    }
+
+    // ----- bookmarks ---------------------------------------------------------
+
+    /// Bookmarked lines, in order (0-based).
+    pub fn bookmarks(&self) -> &BTreeSet<usize> {
+        &self.marks
+    }
+
+    pub fn is_bookmarked(&self, line: usize) -> bool {
+        self.marks.contains(&line)
+    }
+
+    pub fn toggle_bookmark(&mut self, line: usize) {
+        if !self.marks.remove(&line) {
+            self.marks.insert(line);
+        }
+    }
+
+    pub fn set_bookmarks(&mut self, lines: impl IntoIterator<Item = usize>) {
+        self.marks = lines.into_iter().collect();
+    }
+
+    pub fn clear_bookmarks(&mut self) {
+        self.marks.clear();
+    }
+
+    /// The next bookmark after `line` (or before it, if `!forward`),
+    /// wrapping around the document.
+    pub fn next_bookmark(&self, line: usize, forward: bool) -> Option<usize> {
+        if forward {
+            let after = self.marks.range(line + 1..).next();
+            after.or_else(|| self.marks.iter().next()).copied()
+        } else {
+            let before = self.marks.range(..line).next_back();
+            before.or_else(|| self.marks.iter().next_back()).copied()
+        }
     }
 
     /// Ends the current typing run (call on cursor jumps, focus changes...).
@@ -746,6 +851,62 @@ mod tests {
 
     fn text_of(doc: &Document) -> String {
         String::from_utf8(doc.slice(0..doc.len())).unwrap()
+    }
+
+    #[test]
+    fn bookmarks_follow_their_lines() {
+        // Lines: 0 "a", 1 "b", 2 "c", 3 "d", 4 "e".
+        let mut doc = doc_from("a\nb\nc\nd\ne\n");
+        doc.set_bookmarks([1, 3]);
+        let line_start = |d: &Document, l| d.line_range(l).unwrap().start;
+
+        // Two lines inserted above: both bookmarks move down.
+        doc.replace(0..0, b"x\ny\n");
+        assert_eq!(doc.bookmarks().iter().copied().collect::<Vec<_>>(), [3, 5]);
+        doc.undo();
+        assert_eq!(doc.bookmarks().iter().copied().collect::<Vec<_>>(), [1, 3]);
+
+        // Enter at the start of a bookmarked line takes the bookmark along;
+        // typing on the line or Enter in its middle does not move it.
+        let at = line_start(&doc, 1);
+        doc.replace(at..at, b"\n");
+        assert!(doc.is_bookmarked(2) && !doc.is_bookmarked(1));
+        doc.undo();
+        let at = line_start(&doc, 1) + 1;
+        doc.replace(at..at, b"\n");
+        assert!(doc.is_bookmarked(1) && doc.is_bookmarked(4));
+        doc.undo();
+
+        // Deleting lines 2..=3 ("c", "d"): the bookmark on "d" lands on the
+        // line that takes their place ("e").
+        let (a, b) = (line_start(&doc, 2), line_start(&doc, 4));
+        doc.replace(a..b, b"");
+        assert_eq!(text_of(&doc), "a\nb\ne\n");
+        assert_eq!(doc.bookmarks().iter().copied().collect::<Vec<_>>(), [1, 2]);
+        doc.undo();
+        assert_eq!(text_of(&doc), "a\nb\nc\nd\ne\n");
+        // The bookmark stays with "e", where it went.
+        assert_eq!(doc.bookmarks().iter().copied().collect::<Vec<_>>(), [1, 4]);
+        doc.set_bookmarks([1, 3]);
+
+        // Replace All within lines (no line count change) moves nothing.
+        let plan = crate::search::ReplacePlan {
+            edits: vec![(0..1, 0..3), (8..9, 3..6)],
+            repl: b"AAAEEE".to_vec(),
+        };
+        doc.replace_ranges(doc.state(), &plan).unwrap();
+        assert_eq!(text_of(&doc), "AAA\nb\nc\nd\nEEE\n");
+        assert_eq!(doc.bookmarks().iter().copied().collect::<Vec<_>>(), [1, 3]);
+
+        // Next and previous wrap around.
+        assert_eq!(doc.next_bookmark(1, true), Some(3));
+        assert_eq!(doc.next_bookmark(3, true), Some(1));
+        assert_eq!(doc.next_bookmark(1, false), Some(3));
+        assert_eq!(doc.next_bookmark(2, false), Some(1));
+        doc.toggle_bookmark(3);
+        assert_eq!(doc.next_bookmark(1, true), Some(1));
+        doc.clear_bookmarks();
+        assert_eq!(doc.next_bookmark(0, true), None);
     }
 
     #[test]

@@ -64,7 +64,9 @@ impl DnpApp {
             Ok(doc) => {
                 let at_end = tab.view.cursor == tab.doc.len() && !tab.doc.is_empty();
                 let (cursor, top) = (tab.view.cursor, tab.view.top_line());
+                let marks = tab.doc.bookmarks().clone();
                 tab.doc = doc;
+                tab.doc.set_bookmarks(marks);
                 tab.syntax = None; // rebuilt for the new text
                 tab.disk_notice = None;
                 tab.lost_warned = false;

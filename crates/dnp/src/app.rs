@@ -234,6 +234,9 @@ impl DnpApp {
                     app.tab().view.restore(f.cursor, f.top_line);
                     true
                 });
+            if restored {
+                app.tab().doc.set_bookmarks(f.bookmarks.iter().copied());
+            }
             if restored && i == app.settings.session_active {
                 session_active = Some(app.active);
             }
@@ -262,6 +265,29 @@ impl DnpApp {
         };
         if ctx.theme() != wanted {
             ctx.set_theme(wanted);
+        }
+    }
+
+    /// Bookmarks the cursor's line, or removes its bookmark.
+    fn toggle_bookmark(&mut self) {
+        let tab = self.tab();
+        let line = tab.doc.line_of_offset(tab.view.cursor);
+        tab.doc.toggle_bookmark(line);
+    }
+
+    /// Moves the cursor to the next (or previous) bookmarked line.
+    fn jump_to_bookmark(&mut self, forward: bool) {
+        let tab = self.tab();
+        let line = tab.doc.line_of_offset(tab.view.cursor);
+        match tab.doc.next_bookmark(line, forward) {
+            Some(l) => {
+                let pos = tab.doc.line_range(l).map_or(0, |r| r.start);
+                tab.view.select(pos..pos);
+                tab.view.focus();
+            }
+            None => {
+                self.notify("No bookmarks in this file (Ctrl+F2 or click next to a line number)")
+            }
         }
     }
 
@@ -564,6 +590,7 @@ impl DnpApp {
             .map(|t| SessionFile {
                 path: t.doc.path().map(ToOwned::to_owned).unwrap_or_default(),
                 backup: t.backup.clone(),
+                bookmarks: t.doc.bookmarks().iter().copied().collect(),
                 cursor: t.view.cursor,
                 top_line: t.view.top_line(),
             })
@@ -626,6 +653,15 @@ impl DnpApp {
         }
         if pressed(cmd(Key::Num0)) {
             self.settings.zoom = ZOOM_DEFAULT;
+        }
+        if pressed(cmd(Key::F2)) {
+            self.toggle_bookmark();
+        }
+        if pressed(KeyboardShortcut::new(Modifiers::SHIFT, Key::F2)) {
+            self.jump_to_bookmark(false);
+        }
+        if pressed(KeyboardShortcut::new(Modifiers::NONE, Key::F2)) {
+            self.jump_to_bookmark(true);
         }
         if pressed(cmd_shift(Key::Tab)) {
             self.active = (self.active + self.tabs.len() - 1) % self.tabs.len();
@@ -714,6 +750,22 @@ impl DnpApp {
                 if item(ui, "Go To…", "Ctrl+G") {
                     self.search.open_goto();
                 }
+                ui.separator();
+                ui.menu_button("Bookmarks", |ui| {
+                    if item(ui, "Toggle Bookmark", "Ctrl+F2") {
+                        self.toggle_bookmark();
+                    }
+                    if item(ui, "Next Bookmark", "F2") {
+                        self.jump_to_bookmark(true);
+                    }
+                    if item(ui, "Previous Bookmark", "Shift+F2") {
+                        self.jump_to_bookmark(false);
+                    }
+                    if ui.button("Clear All Bookmarks").clicked() {
+                        self.tab().doc.clear_bookmarks();
+                    }
+                    ui.label(RichText::new("Or click next to a line number").weak());
+                });
             });
             ui.menu_button("View", |ui| {
                 if item(ui, "Zoom In", "Ctrl++ / Ctrl+Wheel Up") {

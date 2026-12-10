@@ -125,8 +125,11 @@ impl DnpApp {
             let doc = &mut tab.doc;
             let len = doc.len();
             if len != text.len() || doc.slice(0..len) != text {
-                // One undo step: Undo shows the file as it is on disk.
+                // One undo step: Undo shows the file as it is on disk. The
+                // session's bookmarks belong to the restored text as is.
+                let marks = doc.bookmarks().clone();
                 doc.replace(0..len, &text);
+                doc.set_bookmarks(marks);
                 doc.break_undo_group();
             }
             if let Some(e) = meta.encoding() {

@@ -357,8 +357,15 @@ pub fn show(
 
     let line_count = doc.line_count().max(1);
     let digits = (line_count.ilog10() + 1).max(3) as f32;
-    let gutter_w = (digits * m.char_w + 3.0 * TEXT_PAD).round();
+    // The gutter: line numbers, then the bookmark margin.
+    let numbers_w = (digits * m.char_w + 3.0 * TEXT_PAD).round();
+    let marks_w = (m.row_h * 0.9).round();
+    let gutter_w = numbers_w + marks_w;
     let gutter = Rect::from_min_max(rect.min, pos2(rect.left() + gutter_w, rect.bottom()));
+    let marks = Rect::from_min_max(
+        pos2(rect.left() + numbers_w, rect.top()),
+        pos2(gutter.right(), rect.bottom()),
+    );
     let scrollbar = Rect::from_min_max(
         pos2(rect.right() - SCROLLBAR_W, rect.top()),
         pos2(rect.right(), rect.bottom() - SCROLLBAR_W),
@@ -422,7 +429,14 @@ pub fn show(
     let uncovered = response.contains_pointer();
     let hover_text = uncovered && ui.rect_contains_pointer(text_rect.union(gutter));
     if hover_text {
-        ui.ctx().set_cursor_icon(CursorIcon::Text);
+        let over_marks = ui
+            .input(|i| i.pointer.hover_pos())
+            .is_some_and(|p| marks.contains(p));
+        ui.ctx().set_cursor_icon(if over_marks {
+            CursorIcon::PointingHand
+        } else {
+            CursorIcon::Text
+        });
         // Ctrl+wheel zooms (egui then reports no scrolling): one step per
         // wheel notch, or per 50 points on a touchpad.
         let zoom: f32 = ui.input(|i| {
@@ -524,6 +538,13 @@ pub fn show(
             st.set_cursor(pos_at(doc, st, p), shift);
             st.selecting = true;
             st.desired_x = None;
+        } else if pressed && uncovered && marks.contains(p) {
+            // Clicking the margin toggles a bookmark.
+            let row = ((p.y - text_rect.top()) / m.row_h).floor().max(0.0) as usize;
+            let line = st.top_line + row;
+            if line < line_count {
+                doc.toggle_bookmark(line);
+            }
         } else if pressed && uncovered && gutter.contains(p) {
             // Clicking a line number selects the whole line.
             let line = pos_at(doc, st, p);
@@ -549,8 +570,12 @@ pub fn show(
         st.selecting = false;
         st.block_drag = false;
     }
-    if st.block.is_some() {
-        // Double and triple clicks select words and lines, not columns.
+    let in_marks = ui
+        .input(|i| i.pointer.interact_pos())
+        .is_some_and(|p| marks.contains(p));
+    if st.block.is_some() || in_marks {
+        // Double and triple clicks select words and lines, not columns; in
+        // the bookmark margin each click just toggles.
     } else if response.triple_clicked() {
         let line = doc.line_of_offset(st.cursor);
         if let Some(r) = doc.line_range(line) {
@@ -665,6 +690,16 @@ pub fn show(
     // Solid shades: egui's faint_bg_color is a see-through tint that shows
     // the black window background behind the editor in light mode.
     let gutter_bg = v.extreme_bg_color.lerp_to_gamma(v.text_color(), 0.05);
+    let mark_color = if v.dark_mode {
+        Color32::from_rgb(80, 150, 255)
+    } else {
+        Color32::from_rgb(30, 100, 220)
+    };
+    // The line whose bookmark a click would toggle (outline preview).
+    let hover_mark = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|p| uncovered && marks.contains(*p) && p.y >= text_rect.top())
+        .map(|p| st.top_line + ((p.y - text_rect.top()) / m.row_h) as usize);
     let line_bg = v.extreme_bg_color.lerp_to_gamma(v.text_color(), 0.07);
     painter.rect_filled(text_rect, 0.0, v.extreme_bg_color);
     painter.rect_filled(gutter, 0.0, gutter_bg);
@@ -743,8 +778,15 @@ pub fn show(
         } else {
             v.weak_text_color()
         };
+        let mark_at = pos2(marks.center().x, y + m.row_h / 2.0);
+        let radius = (marks_w.min(m.row_h) * 0.3).max(2.0);
+        if doc.is_bookmarked(line) {
+            painter.circle_filled(mark_at, radius, mark_color);
+        } else if hover_mark == Some(line) {
+            painter.circle_stroke(mark_at, radius, Stroke::new(1.0, mark_color));
+        }
         painter.text(
-            pos2(gutter.right() - 2.0 * TEXT_PAD, y + m.row_h / 2.0),
+            pos2(marks.left() - TEXT_PAD, y + m.row_h / 2.0),
             Align2::RIGHT_CENTER,
             (line + 1).to_string(),
             m.font.clone(),
