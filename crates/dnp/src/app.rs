@@ -15,6 +15,7 @@ use crate::editor::{self, EditorState};
 use crate::settings::{SessionFile, Settings, ThemeChoice, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 use dnp_syntax::{Lang, Syntax};
 
+mod about;
 mod disk;
 mod encoding;
 mod macros;
@@ -175,6 +176,10 @@ pub struct DnpApp {
     system_theme: crate::appearance::SystemTheme,
     /// Settings → Preferences is showing.
     prefs_open: bool,
+    /// Help → About is showing.
+    about_open: bool,
+    /// The app icon for the About dialog, loaded when first shown.
+    about_icon: Option<Option<egui::TextureHandle>>,
 }
 
 impl DnpApp {
@@ -203,6 +208,8 @@ impl DnpApp {
             last_backup: Instant::now(),
             system_theme: crate::appearance::SystemTheme::watch(cc.egui_ctx.clone()),
             prefs_open: false,
+            about_open: false,
+            about_icon: None,
         };
         app.macros = macros::Macros::from_saved(&app.settings.last_macro);
         app.apply_theme(&cc.egui_ctx);
@@ -775,7 +782,9 @@ impl DnpApp {
                 }
             });
             ui.menu_button("Help", |ui| {
-                ui.label(format!("dnp {}", env!("CARGO_PKG_VERSION")));
+                if ui.button("About dnp…").clicked() {
+                    self.about_open = true;
+                }
             });
         });
     }
@@ -1063,6 +1072,7 @@ impl eframe::App for DnpApp {
         self.goto_dialog(ui.ctx());
         self.run_dialog(ui);
         self.preferences(ui.ctx());
+        self.about_dialog(ui.ctx());
 
         let busy = self.tabs.iter().any(|t| t.doc.is_saving())
             || !self.tabs[self.active].doc.is_ready()
