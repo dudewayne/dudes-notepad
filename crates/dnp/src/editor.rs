@@ -9,8 +9,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::settings::{ColorItem, ColorOverrides};
-use dnp_core::Document;
+use dnp_core::brackets::{Brace, brace_at};
 use dnp_core::search::Regex;
+use dnp_core::{Document, StateId};
 use dnp_syntax::{Kind, Span, Syntax};
 
 mod column;
@@ -73,6 +74,9 @@ pub struct EditorState {
     pub smart_highlight: bool,
     /// The selected word and its compiled pattern, kept between frames.
     word_pattern: Option<(Vec<u8>, Regex)>,
+    /// Brace matching for (document state, cursor), kept until either
+    /// changes, so the search runs once and not every frame.
+    brace: Option<((StateId, usize), Option<Brace>)>,
     /// Events from outside the editor (toolbar Cut/Copy), handled next frame.
     queued: Vec<Event>,
     /// Pass in which the context menu asked for the clipboard: its Paste
@@ -115,6 +119,7 @@ impl Default for EditorState {
             colors: ColorOverrides::new(),
             smart_highlight: true,
             word_pattern: None,
+            brace: None,
             queued: Vec::new(),
             paste_requested: None,
             block_drag: false,
@@ -207,6 +212,8 @@ pub struct Palette {
     pub current_line: Color32,
     pub search_match: Color32,
     pub word_match: Color32,
+    pub brace_match: Color32,
+    pub bad_brace: Color32,
     pub line_number: Color32,
     pub cursor: Color32,
     /// The cursor while the editor does not have the keyboard.
@@ -246,6 +253,16 @@ impl Palette {
             } else {
                 Color32::from_rgba_unmultiplied(80, 200, 110, 110)
             }),
+            brace_match: get(ColorItem::BraceMatch).unwrap_or(if dark {
+                Color32::from_rgba_unmultiplied(110, 150, 255, 110)
+            } else {
+                Color32::from_rgba_unmultiplied(90, 140, 255, 110)
+            }),
+            bad_brace: get(ColorItem::BadBrace).unwrap_or(if dark {
+                Color32::from_rgba_unmultiplied(230, 60, 60, 130)
+            } else {
+                Color32::from_rgba_unmultiplied(255, 80, 80, 130)
+            }),
             line_number: get(ColorItem::LineNumber).unwrap_or(v.weak_text_color()),
             cursor: cursor.unwrap_or(v.text_cursor.stroke.color),
             cursor_unfocused: cursor.map_or(v.weak_text_color(), |c| c.gamma_multiply(0.5)),
@@ -268,6 +285,8 @@ impl Palette {
             ColorItem::CurrentLine => self.current_line,
             ColorItem::SearchMatch => self.search_match,
             ColorItem::WordMatch => self.word_match,
+            ColorItem::BraceMatch => self.brace_match,
+            ColorItem::BadBrace => self.bad_brace,
             ColorItem::LineNumber => self.line_number,
             ColorItem::Cursor => self.cursor,
             ColorItem::Bookmark => self.bookmark,
@@ -1080,6 +1099,26 @@ pub fn show(
     }
     let word_re = st.word_pattern.as_ref().map(|(_, re)| re.clone());
 
+    // Brace matching: the bracket next to the cursor and its partner.
+    let braces: Vec<(usize, Color32)> = if sel.is_empty() && st.block.is_none() && doc.is_ready() {
+        let key = (doc.state(), st.cursor);
+        let found = match st.brace {
+            Some((k, found)) if k == key => found,
+            _ => {
+                let found = brace_at(doc, st.cursor);
+                st.brace = Some((key, found));
+                found
+            }
+        };
+        match found {
+            Some(Brace::Pair(a, b)) => vec![(a, pal.brace_match), (b, pal.brace_match)],
+            Some(Brace::Unmatched(a)) => vec![(a, pal.bad_brace)],
+            None => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+
     if let Some(syn) = syntax {
         let first = doc.line_range(st.top_line).map_or(doc.len(), |r| r.start);
         let last = doc
@@ -1155,6 +1194,11 @@ pub fn show(
                     .filter(|h| h.end > lv.start && h.start < row_end)
                 {
                     text_painter.rect_filled(span_rect(h.start, h.end), 2.0, color);
+                }
+            }
+            for &(at, color) in &braces {
+                if at >= lv.start && at < row_end {
+                    text_painter.rect_filled(span_rect(at, at + 1), 2.0, color);
                 }
             }
             // Selection, including a sliver for a selected line break.

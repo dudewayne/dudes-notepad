@@ -19,6 +19,9 @@ All notable changes to dnp are listed here. The format follows
 - **File → Save All** saves every modified file, asking for a name for each
   new one. **File → Close All** closes every tab, asking about unsaved ones.
 - **Drag tabs** to put them in another order.
+- **Brace matching.** With the cursor next to a bracket — `( ) [ ] { }` —
+  that bracket and its partner are highlighted; a bracket without a partner
+  is marked red. Both colours can be changed in Preferences → Colors.
 - **Tab menu.** Right-clicking a tab offers Close, Close Others, Close to
   the Right, Copy Path and Open Containing Folder. The folder opens in the
   file manager with the file selected, where the file manager supports it.

@@ -67,13 +67,15 @@ pub enum ColorItem {
     CurrentLine,
     SearchMatch,
     WordMatch,
+    BraceMatch,
+    BadBrace,
     LineNumber,
     Cursor,
     Bookmark,
 }
 
 impl ColorItem {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Text,
         Self::SelectedText,
         Self::Background,
@@ -81,6 +83,8 @@ impl ColorItem {
         Self::CurrentLine,
         Self::SearchMatch,
         Self::WordMatch,
+        Self::BraceMatch,
+        Self::BadBrace,
         Self::LineNumber,
         Self::Cursor,
         Self::Bookmark,
@@ -95,6 +99,8 @@ impl ColorItem {
             Self::CurrentLine => "current_line",
             Self::SearchMatch => "search_match",
             Self::WordMatch => "word_match",
+            Self::BraceMatch => "brace_match",
+            Self::BadBrace => "bad_brace",
             Self::LineNumber => "line_number",
             Self::Cursor => "cursor",
             Self::Bookmark => "bookmark",
@@ -110,6 +116,8 @@ impl ColorItem {
             Self::CurrentLine => "Current line",
             Self::SearchMatch => "Search matches",
             Self::WordMatch => "Highlighted word",
+            Self::BraceMatch => "Matching brackets",
+            Self::BadBrace => "Unmatched bracket",
             Self::LineNumber => "Line numbers",
             Self::Cursor => "Cursor",
             Self::Bookmark => "Bookmarks",
@@ -125,6 +133,8 @@ impl ColorItem {
             Self::CurrentLine => "Behind the line with the cursor",
             Self::SearchMatch => "Behind matches of the Find window's search",
             Self::WordMatch => "Behind other occurrences of a selected word",
+            Self::BraceMatch => "Behind the bracket at the cursor and the one it pairs with",
+            Self::BadBrace => "Behind a bracket at the cursor that has no partner",
             Self::LineNumber => "Numbers in the gutter (the cursor's line uses the text colour)",
             Self::Cursor => "The text cursor",
             Self::Bookmark => "Bookmark marks in the margin",

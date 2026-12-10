@@ -7,7 +7,8 @@ gigabytes, instantly, and stays responsive while you edit them.
 - **Huge files.** Files are memory-mapped, not read in, so opening takes
   the same time at 1 KB and 10 GB.
 - **Notepad++ habits.** Tabs, unsaved changes kept across restarts, one
-  window, bookmarks, smart highlighting, column editing, macros.
+  window, bookmarks, smart highlighting, brace matching, column editing,
+  macros.
 - **Syntax highlighting** for 17 languages, including code embedded in
   other languages.
 - **Linux native.** X11 and Wayland, light and dark themes that follow the
@@ -143,6 +144,9 @@ Mouse:
   → Bookmarks has the commands, including Clear All.
 - **Smart highlighting.** Selecting a whole word highlights its other
   occurrences on screen, ignoring case.
+- **Brace matching.** With the cursor next to a bracket, it and its partner
+  are highlighted; a bracket without a partner is marked red. Brackets
+  inside strings and comments count too.
 - **Column selection.** Typing, Backspace, Delete, cut, copy and paste act
   on every line of the block, as one undo step.
   - A copied block pastes back as columns; short lines are padded.
