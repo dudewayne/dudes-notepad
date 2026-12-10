@@ -26,8 +26,7 @@ impl DnpApp {
                         egui::vec2(ICON_SIZE, ICON_SIZE),
                     )));
                 }
-                ui.heading("dnp");
-                ui.label("Dude's NotePad");
+                ui.heading(crate::APP_TITLE);
                 ui.label(
                     egui::RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).strong(),
                 );

@@ -1023,7 +1023,7 @@ impl eframe::App for DnpApp {
 
         let tab = &self.tabs[self.active];
         let star = if tab.doc.is_modified() { "*" } else { "" };
-        let title = format!("{star}{} - dnp", tab.doc.display_name());
+        let title = format!("{star}{} - {}", tab.doc.display_name(), crate::APP_TITLE);
         if title != self.title {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));

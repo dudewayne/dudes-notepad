@@ -9,6 +9,9 @@ mod wayland_dnd;
 
 use std::path::PathBuf;
 
+/// Shown in the title bar and the About dialog.
+pub const APP_TITLE: &str = "dnp - Dude's Notepad";
+
 fn main() -> anyhow::Result<()> {
     env_logger::init();
 
@@ -16,7 +19,7 @@ fn main() -> anyhow::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("dnp")
+            .with_title(APP_TITLE)
             .with_app_id("dnp")
             .with_inner_size([1100.0, 750.0])
             .with_icon(
