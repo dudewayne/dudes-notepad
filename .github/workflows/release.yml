@@ -65,7 +65,9 @@ jobs:
 
       - name: Package .deb and .rpm
         run: |
-          cargo install --locked cargo-deb cargo-generate-rpm
+          # The cache may already hold them (without cargo's install records).
+          command -v cargo-deb || cargo install --locked cargo-deb
+          command -v cargo-generate-rpm || cargo install --locked cargo-generate-rpm
           cargo deb -p dnp --no-build --locked
           cargo generate-rpm -p crates/dnp
           mkdir -p dist
