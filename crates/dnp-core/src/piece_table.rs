@@ -5,8 +5,9 @@
 //! touch the text: they walk the pieces and binary-search the sorted newline
 //! offsets of the piece's buffer.
 //!
-//! Positions are byte offsets. The piece list is a plain `Vec` for now, so
-//! lookups are O(pieces). Swap it for a balanced tree once edit counts grow.
+//! Positions are byte offsets. The piece list is a plain `Vec` with a prefix
+//! index (piece start offsets and newlines before each piece), so lookups
+//! are binary searches; edits rebuild the index in O(pieces).
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -91,6 +92,9 @@ pub struct Snapshot {
     original: Source,
     add: Arc<Vec<u8>>,
     pieces: Vec<Piece>,
+    /// Document offset where each piece starts.
+    starts: Vec<usize>,
+    len: usize,
 }
 
 impl Snapshot {
@@ -107,15 +111,46 @@ impl Snapshot {
                 nl: 0,
             }]
         };
+        let starts = if len == 0 { Vec::new() } else { vec![0] };
         Self {
             original,
             add: Arc::default(),
             pieces,
+            starts,
+            len,
         }
     }
 
     pub fn len(&self) -> usize {
-        self.pieces.iter().map(|p| p.len).sum()
+        self.len
+    }
+
+    /// Appends the bytes of `range` to `out`.
+    pub fn read(&self, range: Range<usize>, out: &mut Vec<u8>) {
+        let range = range.start.min(self.len)..range.end.min(self.len);
+        if range.is_empty() {
+            return;
+        }
+        let first = self.starts.partition_point(|&s| s <= range.start) - 1;
+        for (p, &ps) in self.pieces[first..].iter().zip(&self.starts[first..]) {
+            if ps >= range.end {
+                break;
+            }
+            let buf: &[u8] = match p.buf {
+                Buf::Original => self.original.as_bytes(),
+                Buf::Add => &self.add,
+            };
+            let s = range.start.max(ps) - ps;
+            let e = range.end.min(ps + p.len) - ps;
+            out.extend_from_slice(&buf[p.start + s..p.start + e]);
+        }
+    }
+
+    /// Drops cached pages of the original file within `range` (after a scan).
+    pub fn release(&self, range: Range<usize>) {
+        if self.pieces.len() == 1 && self.pieces[0].buf == Buf::Original {
+            self.original.release(range);
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -156,6 +191,10 @@ pub struct PieceTable {
     add: Arc<Vec<u8>>,
     add_nl: Vec<usize>,
     pieces: Vec<Piece>,
+    /// Prefix index: document offset where each piece starts...
+    starts: Vec<usize>,
+    /// ...and the number of newlines before it.
+    nl_before: Vec<usize>,
     len: usize,
     newlines: usize,
 }
@@ -175,15 +214,34 @@ impl PieceTable {
                 nl: newlines,
             }]
         };
-        Self {
+        let mut t = Self {
             original,
             orig_nl,
             add: Arc::default(),
             add_nl: Vec::new(),
             pieces,
+            starts: Vec::new(),
+            nl_before: Vec::new(),
             len,
             newlines,
+        };
+        t.reindex();
+        t
+    }
+
+    /// Rebuilds the prefix index after the piece list changed.
+    fn reindex(&mut self) {
+        self.starts.clear();
+        self.nl_before.clear();
+        let (mut off, mut nl) = (0, 0);
+        for p in &self.pieces {
+            self.starts.push(off);
+            self.nl_before.push(nl);
+            off += p.len;
+            nl += p.nl;
         }
+        debug_assert_eq!(off, self.len);
+        debug_assert_eq!(nl, self.newlines);
     }
 
     /// Builds a table over in-memory text (tests, small buffers).
@@ -236,15 +294,11 @@ impl PieceTable {
     /// Index of the piece containing `pos`, its document offset and the
     /// newlines before it. `pos == len` maps past the last piece.
     fn locate(&self, pos: usize) -> (usize, usize, usize) {
-        let (mut off, mut nl) = (0, 0);
-        for (i, p) in self.pieces.iter().enumerate() {
-            if pos < off + p.len {
-                return (i, off, nl);
-            }
-            off += p.len;
-            nl += p.nl;
+        if pos >= self.len {
+            return (self.pieces.len(), self.len, self.newlines);
         }
-        (self.pieces.len(), off, nl)
+        let i = self.starts.partition_point(|&s| s <= pos) - 1;
+        (i, self.starts[i], self.nl_before[i])
     }
 
     /// Inserts `text` at `pos` and returns the inserted fragment.
@@ -292,6 +346,7 @@ impl PieceTable {
         let last = first + frag.pieces.len() - 1;
         self.join_at(last + 1);
         self.join_at(first);
+        self.reindex();
     }
 
     /// Merges piece `i` into piece `i - 1` if they are contiguous.
@@ -342,7 +397,59 @@ impl PieceTable {
         self.len -= removed.len;
         self.newlines -= removed.pieces.iter().map(|p| p.nl).sum::<usize>();
         self.join_at(first + kept);
+        self.reindex();
         removed
+    }
+
+    /// Replaces many ranges at once (Replace All). `edits` are sorted,
+    /// non-overlapping `(document range, range into repl)` pairs. Returns the
+    /// old and new whole-document fragments for the undo history.
+    /// O(pieces + edits), no matter how many matches.
+    pub fn replace_ranges(
+        &mut self,
+        edits: &[(Range<usize>, Range<usize>)],
+        repl: &[u8],
+    ) -> (Fragment, Fragment) {
+        let base = self.add.len();
+        self.add_nl
+            .extend(memchr::memchr_iter(b'\n', repl).map(|i| base + i));
+        Arc::make_mut(&mut self.add).extend_from_slice(repl);
+
+        let old = Fragment {
+            pieces: self.pieces.clone(),
+            len: self.len,
+        };
+        let mut new = Fragment::default();
+        // Walk the old pieces once: copy kept spans, skip replaced ones.
+        let (mut i, mut piece_off, mut pos) = (0, 0, 0);
+        let mut advance = |to: usize, copy: bool, new: &mut Fragment| {
+            while pos < to {
+                let p = old.pieces[i];
+                let end = to.min(piece_off + p.len);
+                if copy {
+                    new.push(self.piece(p.buf, p.start + (pos - piece_off), end - pos));
+                }
+                pos = end;
+                if pos == piece_off + p.len {
+                    piece_off = pos;
+                    i += 1;
+                }
+            }
+        };
+        for (r, rr) in edits {
+            advance(r.start, true, &mut new);
+            advance(r.end, false, &mut new);
+            if !rr.is_empty() {
+                new.push(self.piece(Buf::Add, base + rr.start, rr.len()));
+            }
+        }
+        advance(self.len, true, &mut new);
+
+        self.pieces = new.pieces.clone();
+        self.len = new.len;
+        self.newlines = new.pieces.iter().map(|p| p.nl).sum();
+        self.reindex();
+        (old, new)
     }
 
     /// Iterates the byte chunks covering `range`, in order, without copying.
@@ -377,6 +484,8 @@ impl PieceTable {
             original: self.original.clone(),
             add: Arc::clone(&self.add),
             pieces: self.pieces.clone(),
+            starts: self.starts.clone(),
+            len: self.len,
         }
     }
 
@@ -392,19 +501,14 @@ impl PieceTable {
         if line > self.newlines {
             return None;
         }
-        // Find the `line`-th newline (1-based) and step past it.
-        let (mut off, mut seen) = (0, 0);
-        for p in &self.pieces {
-            if seen + p.nl >= line {
-                let list = self.newline_list(p.buf);
-                let first = list.partition_point(|&o| o < p.start);
-                let nl_at = list[first + (line - seen - 1)];
-                return Some(off + (nl_at - p.start) + 1);
-            }
-            off += p.len;
-            seen += p.nl;
-        }
-        unreachable!("newline count out of sync")
+        // The piece holding the `line`-th newline (1-based) is the last one
+        // with fewer newlines before it.
+        let i = self.nl_before.partition_point(|&n| n < line) - 1;
+        let p = &self.pieces[i];
+        let list = self.newline_list(p.buf);
+        let first = list.partition_point(|&o| o < p.start);
+        let nl_at = list[first + (line - self.nl_before[i] - 1)];
+        Some(self.starts[i] + (nl_at - p.start) + 1)
     }
 
     /// Byte range of line `line`, excluding its `'\n'` (a `'\r'` stays).
@@ -501,6 +605,35 @@ mod tests {
         let mut t = PieceTable::from_bytes(b"0123456789");
         t.insert(5, b"ab");
         assert_eq!(t.slice(3..9), b"34ab56");
+    }
+
+    #[test]
+    fn replace_ranges_and_undo() {
+        let mut t = PieceTable::from_bytes(b"a-b-c\nd-e");
+        t.insert(t.len(), b"-f");
+        let repl = b"++\n";
+        // Replace every '-' (offsets 1, 3, 7, 9) with "+", "+\n", "", "++".
+        let edits = [(1..2, 0..1), (3..4, 1..3), (7..8, 3..3), (9..10, 0..2)];
+        let (old, new) = t.replace_ranges(&edits, repl);
+        assert_eq!(text(&t), "a+b+\nc\nde++f");
+        check_lines(&t);
+        t.remove(0..new.len());
+        t.insert_fragment(0, &old);
+        assert_eq!(text(&t), "a-b-c\nd-e-f");
+        check_lines(&t);
+    }
+
+    #[test]
+    fn snapshot_reads_across_pieces() {
+        let mut t = PieceTable::from_bytes(b"0123456789");
+        t.insert(5, b"ab");
+        let snap = t.snapshot();
+        let mut out = Vec::new();
+        snap.read(3..9, &mut out);
+        assert_eq!(out, b"34ab56");
+        out.clear();
+        snap.read(10..100, &mut out);
+        assert_eq!(out, b"89");
     }
 
     #[test]

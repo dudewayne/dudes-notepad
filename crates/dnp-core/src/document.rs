@@ -17,6 +17,7 @@ use crate::error::{Error, Result};
 use crate::history::{Edit, History, StateId};
 use crate::line_index::LineIndexer;
 use crate::piece_table::{Fragment, PieceTable, Snapshot};
+use crate::search::ReplacePlan;
 use crate::source::Source;
 use crate::text::{self, CharClass};
 
@@ -248,6 +249,35 @@ impl Document {
         Some(range.start + text.len())
     }
 
+    /// The current text state; compare later to see if anything changed.
+    pub fn state(&self) -> StateId {
+        self.history.state()
+    }
+
+    /// A frozen copy of the text for background work (search, save).
+    pub fn snapshot(&self) -> Snapshot {
+        match &self.table {
+            Some(t) => t.snapshot(),
+            None => Snapshot::of_source(self.source.clone()),
+        }
+    }
+
+    /// Applies a Replace All plan computed for text state `state`, as one
+    /// undo step. Returns the number of replacements, or `None` if the
+    /// document is not editable or changed since the plan was made.
+    pub fn replace_ranges(&mut self, state: StateId, plan: &ReplacePlan) -> Option<usize> {
+        if !self.is_editable() || self.state() != state {
+            return None;
+        }
+        if plan.edits.is_empty() {
+            return Some(0);
+        }
+        let table = self.table.as_mut()?;
+        let (old, new) = table.replace_ranges(&plan.edits, &plan.repl);
+        self.history.record(Edit::new(0, old, new), false);
+        Some(plan.edits.len())
+    }
+
     /// Undoes the last edit; returns the range of the restored text.
     pub fn undo(&mut self) -> Option<Range<usize>> {
         let table = self.table.as_mut()?;
@@ -315,10 +345,7 @@ impl Document {
                 ),
             });
         }
-        let snapshot = match &self.table {
-            Some(t) => t.snapshot(),
-            None => Snapshot::of_source(self.source.clone()),
-        };
+        let snapshot = self.snapshot();
         // Typing after this point must not merge into the saved state.
         self.history.break_group();
         let (tx, rx) = mpsc::channel();
@@ -621,6 +648,66 @@ mod tests {
         assert!(matches!(err, Error::Save { .. }));
         assert!(doc.is_modified());
         assert!(doc.path().is_none());
+    }
+
+    #[test]
+    fn replace_all_is_one_undo_step_and_checks_state() {
+        use crate::search::{Mode, Query, plan_replace_all};
+        use std::sync::atomic::{AtomicBool, AtomicUsize};
+        let mut doc = doc_from("a1 b2 c3");
+        let q = Query {
+            text: r"\d".into(),
+            mode: Mode::Regex,
+            match_case: true,
+            whole_word: false,
+        };
+        let state = doc.state();
+        let plan = plan_replace_all(
+            &doc.snapshot(),
+            &q.compile().unwrap(),
+            &q.template("#"),
+            &AtomicBool::new(false),
+            &AtomicUsize::new(0),
+        )
+        .unwrap();
+        assert_eq!(doc.replace_ranges(state, &plan), Some(3));
+        assert_eq!(text_of(&doc), "a# b# c#");
+        // A plan for an older state is refused.
+        assert_eq!(doc.replace_ranges(state, &plan), None);
+        doc.undo();
+        assert_eq!(text_of(&doc), "a1 b2 c3");
+        assert!(!doc.is_modified());
+    }
+
+    #[test]
+    fn replace_all_line_prefix_undo_on_file() {
+        use crate::search::{Mode, Query, plan_replace_all};
+        use std::sync::atomic::{AtomicBool, AtomicUsize};
+        let orig = "alpha beta\ngamma beta delta\nbeta end\n";
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(orig.as_bytes()).unwrap();
+        let mut doc = wait(Document::open(f.path()).unwrap());
+        let q = Query {
+            text: "^".into(),
+            mode: Mode::Regex,
+            match_case: false,
+            whole_word: false,
+        };
+        let plan = plan_replace_all(
+            &doc.snapshot(),
+            &q.compile().unwrap(),
+            &q.template("> "),
+            &AtomicBool::new(false),
+            &AtomicUsize::new(0),
+        )
+        .unwrap();
+        assert_eq!(doc.replace_ranges(doc.state(), &plan), Some(4));
+        assert_eq!(
+            text_of(&doc),
+            "> alpha beta\n> gamma beta delta\n> beta end\n> "
+        );
+        doc.undo();
+        assert_eq!(text_of(&doc), orig);
     }
 
     #[test]

@@ -14,7 +14,8 @@ The binary ends up at `target/release/dnp`.
 ## Layout
 
 - `crates/dnp-core` — GUI-independent text engine: memory-mapped sources,
-  piece table, background line indexing, encoding/line-ending detection.
+  piece table, background line indexing, encoding/line-ending detection,
+  search (regex, windowed scanning, find in files).
 - `crates/dnp` — the egui application (`dnp` executable).
 
 ## How large files stay fast
@@ -23,6 +24,8 @@ The binary ends up at `target/release/dnp`.
 2. Edits go into a piece table; the original file is never copied.
 3. Line starts are indexed on a background thread; scanned pages are released.
 4. Only the visible lines are fetched and drawn.
+5. Searches scan a snapshot in 8 MiB windows on a background thread and
+   release pages as they go; Replace All is applied as one piece-table edit.
 
 ## Keyboard
 
@@ -34,6 +37,9 @@ The binary ends up at `target/release/dnp`.
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo |
 | Ctrl+X / C / V, Ctrl+A | Clipboard, select all |
 | Ctrl+D | Duplicate line |
+| Ctrl+F / Ctrl+H / Ctrl+Shift+F | Find / replace / find in files |
+| F3 / Shift+F3 | Find next / previous |
+| Ctrl+G | Go to line |
 | Ctrl+←/→, Ctrl+Backspace/Delete | Word motion / word delete |
 | Home (twice) | First non-blank, then column 0 |
 | Ctrl+↑/↓ | Scroll without moving the cursor |
@@ -47,3 +53,10 @@ Files are editable once line indexing finishes (shown in the status bar).
 - File dialogs run off the UI thread (desktop portal).
 - Open files, cursor and scroll positions, recent files and the window
   geometry are restored on the next start. Stored in `~/.local/share/dnp/`.
+- Search modes: Normal, Extended (`\n \r \t \0 \\ \xHH`) and Regular
+  expression (Rust `regex` syntax, `^`/`$` per line; replace with `$1` or
+  `\1`). Every search runs in the background and can be stopped; matches
+  are highlighted while the Find window or results are open. A match is
+  found in full up to 64 KiB long.
+- Replace All is a single undo step. Find in Files skips binary files and
+  hidden folders (unless asked); filters look like `*.rs *.toml !*.lock`.

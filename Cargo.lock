@@ -849,6 +849,7 @@ dependencies = [
  "encoding_rs",
  "memchr",
  "memmap2",
+ "regex",
  "tempfile",
  "thiserror 2.0.21",
 ]

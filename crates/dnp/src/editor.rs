@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use dnp_core::Document;
+use dnp_core::search::Regex;
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Key, Modifiers, Pos2,
     Rect, Sense, Stroke, TextStyle, Ui, Vec2, pos2, text::CCursor, vec2,
@@ -19,6 +20,8 @@ use eframe::egui::{
 /// TODO: lay out long lines in windows around the viewport instead.
 const MAX_LINE_BYTES: usize = 16 * 1024;
 const TAB_WIDTH: usize = 4;
+/// Background of search matches visible on screen.
+const MATCH_COLOR: Color32 = Color32::from_rgba_premultiplied(90, 70, 0, 90);
 const SCROLLBAR_W: f32 = 12.0;
 const TEXT_PAD: f32 = 4.0;
 /// Largest selection copied to the clipboard.
@@ -46,6 +49,8 @@ pub struct EditorState {
     want_focus: bool,
     /// Message for the status bar (e.g. why an edit was refused).
     pub notice: Option<String>,
+    /// Scroll the cursor into view (centred) once the document is ready.
+    reveal: bool,
 }
 
 impl Default for EditorState {
@@ -64,6 +69,7 @@ impl Default for EditorState {
             pending_top: None,
             want_focus: true,
             notice: None,
+            reveal: false,
         }
     }
 }
@@ -86,6 +92,14 @@ impl EditorState {
     }
 
     /// First visible line.
+    /// Selects `range` (cursor at its end) and scrolls it into view.
+    pub fn select(&mut self, range: Range<usize>) {
+        self.anchor = range.start;
+        self.cursor = range.end;
+        self.desired_x = None;
+        self.reveal = true;
+    }
+
     pub fn top_line(&self) -> usize {
         self.pending_top.unwrap_or(self.top_line)
     }
@@ -106,6 +120,8 @@ struct LineView {
     /// Byte offset (relative to `start`) of each display char, plus one
     /// trailing entry for the end of the line.
     map: Vec<usize>,
+    /// The line's content bytes (capped), for match highlighting.
+    bytes: Vec<u8>,
 }
 
 impl LineView {
@@ -189,6 +205,7 @@ impl Metrics {
             start: range.start,
             galley,
             map,
+            bytes,
         })
     }
 }
@@ -212,7 +229,14 @@ pub fn display_column(doc: &Document, pos: usize) -> usize {
 }
 
 /// Shows the editor for `doc` filling the available space.
-pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Response {
+/// Shows the editor for `doc` filling the available space. Matches of
+/// `highlight` in the visible lines are marked.
+pub fn show(
+    ui: &mut Ui,
+    doc: &mut Document,
+    st: &mut EditorState,
+    highlight: Option<&Regex>,
+) -> egui::Response {
     let m = Metrics::new(ui);
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     let id = response.id;
@@ -415,6 +439,14 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
     // ----- keep cursor visible ---------------------------------------------
     let cursor_line = doc.line_of_offset(st.cursor);
     let cursor_view = m.layout(ui, doc, cursor_line);
+    if st.reveal && doc.is_ready() {
+        st.reveal = false;
+        follow_cursor = true;
+        // Jumps (search results, go to line) land mid-screen, like Notepad++.
+        if cursor_line < st.top_line || cursor_line >= st.top_line + rows {
+            st.top_line = cursor_line.saturating_sub(rows / 2);
+        }
+    }
     if follow_cursor {
         if cursor_line < st.top_line {
             st.top_line = cursor_line;
@@ -455,6 +487,14 @@ pub fn show(ui: &mut Ui, doc: &mut Document, st: &mut EditorState) -> egui::Resp
 
         if line == cursor_line && sel.is_empty() {
             text_painter.rect_filled(row_rect, 0.0, v.faint_bg_color);
+        }
+        if let Some(re) = highlight {
+            for hit in re.find_iter(&lv.bytes).take(1000).filter(|h| !h.is_empty()) {
+                let x0 = lv.x_of(lv.start + hit.start());
+                let x1 = lv.x_of(lv.start + hit.end());
+                let r = Rect::from_min_max(pos2(text_x + x0, y), pos2(text_x + x1, y + m.row_h));
+                text_painter.rect_filled(r, 2.0, MATCH_COLOR);
+            }
         }
         // Selection, including a sliver for a selected line break.
         let full = doc.line_range(line).unwrap_or(lv.start..lv.start);

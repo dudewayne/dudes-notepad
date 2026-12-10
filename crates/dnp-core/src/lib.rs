@@ -12,12 +12,14 @@ pub mod error;
 mod history;
 pub mod line_index;
 pub mod piece_table;
+pub mod search;
 pub mod source;
 pub mod text;
 
 pub use document::{Document, SaveOutcome};
 pub use encoding::{LineEnding, TextEncoding};
 pub use error::{Error, Result};
+pub use history::StateId;
 pub use line_index::LineIndexer;
 pub use piece_table::PieceTable;
 pub use source::Source;

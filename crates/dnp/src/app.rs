@@ -14,6 +14,9 @@ use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 use crate::editor::{self, EditorState};
 use crate::settings::{SessionFile, Settings};
 
+mod search;
+use search::{Action, SearchPanel, SearchUi};
+
 /// How long status-bar messages stay visible.
 const MESSAGE_TTL: Duration = Duration::from_secs(6);
 /// Repaint rate while background work (indexing, saving) is running.
@@ -45,6 +48,8 @@ enum DialogReply {
         then_close: bool,
         path: Option<PathBuf>,
     },
+    /// Folder for Find in Files.
+    Folder(Option<PathBuf>),
 }
 
 pub struct DnpApp {
@@ -63,6 +68,7 @@ pub struct DnpApp {
     /// The file dialog currently open, if any.
     dialog: Option<mpsc::Receiver<DialogReply>>,
     settings: Settings,
+    search: SearchUi,
 }
 
 impl DnpApp {
@@ -83,6 +89,7 @@ impl DnpApp {
             allow_close: false,
             dialog: None,
             settings,
+            search: SearchUi::default(),
         };
         app.push_tab(Document::new_empty());
 
@@ -208,6 +215,11 @@ impl DnpApp {
         };
         self.dialog = None;
         match reply {
+            DialogReply::Folder(dir) => {
+                if let Some(dir) = dir {
+                    self.set_search_dir(dir);
+                }
+            }
             DialogReply::Open(paths) => {
                 for p in paths {
                     self.open(p);
@@ -398,6 +410,24 @@ impl DnpApp {
         if pressed(cmd(Key::N)) {
             self.push_tab(Document::new_empty());
         }
+        if pressed(cmd_shift(Key::F)) {
+            self.open_search(SearchPanel::Files);
+        }
+        if pressed(cmd(Key::F)) {
+            self.open_search(SearchPanel::Find);
+        }
+        if pressed(cmd(Key::H)) {
+            self.open_search(SearchPanel::Replace);
+        }
+        if pressed(cmd(Key::G)) {
+            self.search.open_goto();
+        }
+        if pressed(KeyboardShortcut::new(Modifiers::SHIFT, Key::F3)) {
+            self.search_action(Action::FindPrev);
+        }
+        if pressed(KeyboardShortcut::new(Modifiers::NONE, Key::F3)) {
+            self.search_action(Action::FindNext);
+        }
         if pressed(cmd(Key::O)) {
             self.open_dialog();
         }
@@ -456,6 +486,27 @@ impl DnpApp {
                 }
                 ui.label(RichText::new("Cut / Copy / Paste: Ctrl+X / C / V").weak());
                 ui.label(RichText::new("Duplicate line: Ctrl+D").weak());
+            });
+            ui.menu_button("Search", |ui| {
+                if item(ui, "Find…", "Ctrl+F") {
+                    self.open_search(SearchPanel::Find);
+                }
+                if item(ui, "Find Next", "F3") {
+                    self.search_action(Action::FindNext);
+                }
+                if item(ui, "Find Previous", "Shift+F3") {
+                    self.search_action(Action::FindPrev);
+                }
+                if item(ui, "Replace…", "Ctrl+H") {
+                    self.open_search(SearchPanel::Replace);
+                }
+                if item(ui, "Find in Files…", "Ctrl+Shift+F") {
+                    self.open_search(SearchPanel::Files);
+                }
+                ui.separator();
+                if item(ui, "Go To…", "Ctrl+G") {
+                    self.search.open_goto();
+                }
             });
             ui.menu_button("Help", |ui| {
                 ui.label(format!("dnp {}", env!("CARGO_PKG_VERSION")));
@@ -637,6 +688,7 @@ impl eframe::App for DnpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_tabs();
         self.poll_dialog();
+        self.poll_search();
         let dropped: Vec<PathBuf> = ui.input(|i| {
             i.raw
                 .dropped_files
@@ -665,19 +717,24 @@ impl eframe::App for DnpApp {
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        self.results_panel(ui);
+        let highlight = self.search.highlight();
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 let tab = &mut self.tabs[self.active];
-                editor::show(ui, &mut tab.doc, &mut tab.view);
+                editor::show(ui, &mut tab.doc, &mut tab.view, highlight.as_ref());
             });
         if let Some(n) = self.tab().view.notice.take() {
             self.notify(n);
         }
         self.unsaved_prompt(ui);
+        self.search_window(ui.ctx());
+        self.goto_dialog(ui.ctx());
 
-        let busy =
-            self.tabs.iter().any(|t| t.doc.is_saving()) || !self.tabs[self.active].doc.is_ready();
+        let busy = self.tabs.iter().any(|t| t.doc.is_saving())
+            || !self.tabs[self.active].doc.is_ready()
+            || self.search.is_busy();
         if busy {
             ui.ctx().request_repaint_after(PROGRESS_TICK);
         }
