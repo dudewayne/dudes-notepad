@@ -114,6 +114,9 @@ Files are editable once line indexing finishes (shown in the status bar).
   queried. Files over 4 MiB (Markdown: 1 MiB, its grammar is slower) are
   shown as plain text, since a parse tree needs about 45 bytes per source
   byte.
+- Zoom the editor text with Ctrl+mouse wheel, Ctrl+Plus/Minus (Ctrl+0
+  for 100%) or the slider under View, from 30% to 400%. Menus keep their
+  size; the level is remembered and shown in the status bar when not 100%.
 - Column selection: typing, Backspace, Delete, cut, copy and paste act on
   every line of the block, as one undo step. A copied block pastes back as
   columns (short lines are padded). If your desktop uses Alt+drag to move

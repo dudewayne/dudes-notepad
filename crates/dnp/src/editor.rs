@@ -66,6 +66,11 @@ pub struct EditorState {
     pub recorder: Option<Vec<Event>>,
     /// Visible rows last frame (for PageUp/Down during macro playback).
     rows: usize,
+    /// Text size factor (1.0 = normal), set by the app.
+    pub zoom: f32,
+    /// Ctrl+wheel steps for the app to apply (+ zooms in).
+    pub zoom_request: i32,
+    zoom_accum: f32,
 }
 
 impl Default for EditorState {
@@ -90,6 +95,9 @@ impl Default for EditorState {
             block_drag: false,
             recorder: None,
             rows: 1,
+            zoom: 1.0,
+            zoom_request: 0,
+            zoom_accum: 0.0,
         }
     }
 }
@@ -187,8 +195,9 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn new(ui: &Ui) -> Self {
-        let font = TextStyle::Monospace.resolve(ui.style());
+    fn new(ui: &Ui, zoom: f32) -> Self {
+        let mut font = TextStyle::Monospace.resolve(ui.style());
+        font.size = (font.size * zoom).max(4.0);
         let (row_h, char_w) = ui
             .ctx()
             .fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
@@ -340,7 +349,7 @@ pub fn show(
     highlight: Option<&Regex>,
     syntax: Option<&mut Syntax>,
 ) -> egui::Response {
-    let mut m = Metrics::new(ui);
+    let mut m = Metrics::new(ui, st.zoom);
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     let id = response.id;
 
@@ -415,6 +424,31 @@ pub fn show(
     let hover_text = uncovered && ui.rect_contains_pointer(text_rect.union(gutter));
     if hover_text {
         ui.ctx().set_cursor_icon(CursorIcon::Text);
+        // Ctrl+wheel zooms (egui then reports no scrolling): one step per
+        // wheel notch, or per 50 points on a touchpad.
+        let zoom: f32 = ui.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::MouseWheel {
+                        unit,
+                        delta,
+                        modifiers,
+                        ..
+                    } if modifiers.command => Some(match unit {
+                        egui::MouseWheelUnit::Point => delta.y / 50.0,
+                        _ => delta.y,
+                    }),
+                    _ => None,
+                })
+                .sum()
+        });
+        if zoom != 0.0 {
+            st.zoom_accum += zoom;
+            let steps = st.zoom_accum.trunc();
+            st.zoom_accum -= steps;
+            st.zoom_request += steps as i32;
+        }
         let delta = ui.input(|i| i.smooth_scroll_delta);
         if delta != Vec2::ZERO {
             st.wheel_accum -= delta.y;
@@ -781,7 +815,7 @@ fn is_recordable(ev: &Event) -> bool {
 /// Replays recorded macro events, as if typed. Returns false when the
 /// document refused an edit (read-only), so a repeat loop can stop.
 pub fn play(ui: &Ui, doc: &mut Document, st: &mut EditorState, events: &[Event]) -> bool {
-    let m = Metrics::new(ui);
+    let m = Metrics::new(ui, st.zoom);
     doc.break_undo_group();
     for ev in events {
         handle_event(ui, doc, st, &m, ev, st.rows);

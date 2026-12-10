@@ -12,7 +12,7 @@ use dnp_core::{Document, SaveOutcome};
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 
 use crate::editor::{self, EditorState};
-use crate::settings::{SessionFile, Settings};
+use crate::settings::{SessionFile, Settings, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 use dnp_syntax::{Lang, Syntax};
 
 mod disk;
@@ -198,6 +198,8 @@ impl DnpApp {
             last_backup: Instant::now(),
         };
         app.macros = macros::Macros::from_saved(&app.settings.last_macro);
+        // Ctrl+Plus/Minus/0 zoom the editor text (below), not the whole UI.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         app.push_tab(Document::new_empty());
 
         // Reopen the last session, then the files from the command line.
@@ -577,6 +579,15 @@ impl DnpApp {
         if pressed(cmd(Key::W)) {
             self.request_close(self.active);
         }
+        if pressed(cmd(Key::Plus)) || pressed(cmd(Key::Equals)) {
+            self.settings.zoom_by(1);
+        }
+        if pressed(cmd(Key::Minus)) {
+            self.settings.zoom_by(-1);
+        }
+        if pressed(cmd(Key::Num0)) {
+            self.settings.zoom = ZOOM_DEFAULT;
+        }
         if pressed(cmd_shift(Key::Tab)) {
             self.active = (self.active + self.tabs.len() - 1) % self.tabs.len();
         }
@@ -664,6 +675,30 @@ impl DnpApp {
                 if item(ui, "Go To…", "Ctrl+G") {
                     self.search.open_goto();
                 }
+            });
+            ui.menu_button("View", |ui| {
+                if item(ui, "Zoom In", "Ctrl++ / Ctrl+Wheel Up") {
+                    self.settings.zoom_by(1);
+                }
+                if item(ui, "Zoom Out", "Ctrl+- / Ctrl+Wheel Down") {
+                    self.settings.zoom_by(-1);
+                }
+                if item(ui, "Restore Default Zoom", "Ctrl+0") {
+                    self.settings.zoom = ZOOM_DEFAULT;
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label("Zoom:");
+                    let mut z = self.settings.zoom;
+                    let r = ui.add(
+                        egui::Slider::new(&mut z, ZOOM_MIN..=ZOOM_MAX)
+                            .suffix("%")
+                            .step_by(1.0),
+                    );
+                    if r.changed() {
+                        self.settings.set_zoom(z.into());
+                    }
+                });
             });
             ui.menu_button("Macro", |ui| {
                 let label = if self.macros.is_recording() { "Stop Recording" } else { "Start Recording" };
@@ -770,6 +805,7 @@ impl DnpApp {
         }
         let tab = &self.tabs[self.active];
         let Tab { doc, view, .. } = tab;
+        let mut zoom_reset = false;
         ui.horizontal(|ui| {
             // The right-hand fields come first; the message or path gets
             // what is left and is cut short in narrow windows.
@@ -785,6 +821,18 @@ impl DnpApp {
                     "Read-only"
                 });
                 ui.separator();
+                if self.settings.zoom != ZOOM_DEFAULT {
+                    let r = ui
+                        .add(
+                            egui::Label::new(format!("Zoom {}%", self.settings.zoom))
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text("Click or press Ctrl+0 for 100%");
+                    if r.clicked() {
+                        zoom_reset = true;
+                    }
+                    ui.separator();
+                }
                 ui.label(doc.encoding.label());
                 ui.separator();
                 let (lang, why) = tab.lang_label();
@@ -842,6 +890,9 @@ impl DnpApp {
                 });
             });
         });
+        if zoom_reset {
+            self.settings.zoom = ZOOM_DEFAULT;
+        }
     }
 
     fn unsaved_prompt(&mut self, ui: &mut egui::Ui) {
@@ -940,6 +991,7 @@ impl eframe::App for DnpApp {
         let repaint = self.repaint_fn();
         let tab = &mut self.tabs[self.active];
         tab.view.column_mode = self.settings.column_mode;
+        tab.view.zoom = f32::from(self.settings.zoom) / 100.0;
         tab.refresh_syntax();
         if let Some(syntax) = &mut tab.syntax {
             syntax.update(&mut tab.doc, repaint);
@@ -960,6 +1012,10 @@ impl eframe::App for DnpApp {
                 recording = tab.view.recorder.take();
             });
         self.macros.recording = recording;
+        let steps = std::mem::take(&mut self.tab().view.zoom_request);
+        if steps != 0 {
+            self.settings.zoom_by(steps);
+        }
         if let Some(n) = self.tab().view.notice.take() {
             self.notify(n);
         }

@@ -7,7 +7,13 @@ use serde::{Deserialize, Serialize};
 const MAX_RECENT: usize = 15;
 const MAX_LANGUAGES: usize = 500;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// Editor text zoom, in percent: Ctrl+wheel and Ctrl+Plus/Minus step it.
+pub const ZOOM_DEFAULT: u16 = 100;
+pub const ZOOM_MIN: u16 = 30;
+pub const ZOOM_MAX: u16 = 400;
+const ZOOM_STEP: u16 = 10;
+
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Most recent first.
@@ -27,6 +33,24 @@ pub struct Settings {
     /// Ask to save every unsaved tab on exit instead of keeping the
     /// unsaved text for the next start (off: dnp keeps it, like Notepad++).
     pub ask_to_save_on_exit: bool,
+    /// Size of the editor text in percent (menus are not affected).
+    pub zoom: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            recent: Vec::new(),
+            session: Vec::new(),
+            session_active: 0,
+            auto_reload: false,
+            column_mode: false,
+            last_macro: String::new(),
+            languages: Vec::new(),
+            ask_to_save_on_exit: false,
+            zoom: ZOOM_DEFAULT,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -41,6 +65,22 @@ pub struct SessionFile {
 }
 
 impl Settings {
+    /// Zooms the editor text `steps` steps of 10% in (or out if negative).
+    pub fn zoom_by(&mut self, steps: i32) {
+        let z = i32::from(self.zoom) + steps * i32::from(ZOOM_STEP);
+        // Off-grid values (typed in) land on the grid first.
+        let z = if steps > 0 {
+            z - z.rem_euclid(i32::from(ZOOM_STEP))
+        } else {
+            z + (-z).rem_euclid(i32::from(ZOOM_STEP))
+        };
+        self.set_zoom(z);
+    }
+
+    pub fn set_zoom(&mut self, percent: i32) {
+        self.zoom = percent.clamp(ZOOM_MIN.into(), ZOOM_MAX.into()) as u16;
+    }
+
     pub fn add_recent(&mut self, path: &Path) {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
         self.recent.retain(|p| *p != path);
@@ -77,6 +117,30 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_steps() {
+        let mut s = Settings::default();
+        assert_eq!(s.zoom, 100);
+        s.zoom_by(2);
+        assert_eq!(s.zoom, 120);
+        s.zoom_by(-3);
+        assert_eq!(s.zoom, 90);
+        // A level picked on the slider steps to the next multiple of 10.
+        s.set_zoom(137);
+        s.zoom_by(1);
+        assert_eq!(s.zoom, 140);
+        s.set_zoom(137);
+        s.zoom_by(-1);
+        assert_eq!(s.zoom, 130);
+        s.zoom_by(-100);
+        assert_eq!(s.zoom, ZOOM_MIN);
+        s.zoom_by(100);
+        assert_eq!(s.zoom, ZOOM_MAX);
+        // Settings saved before zoom existed load at 100%.
+        let old: Settings = ron::from_str("(recent: [])").unwrap();
+        assert_eq!(old.zoom, 100);
+    }
 
     #[test]
     fn recent_is_deduplicated_and_capped() {
