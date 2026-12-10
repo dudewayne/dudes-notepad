@@ -687,22 +687,8 @@ impl DnpApp {
         let tab = &self.tabs[self.active];
         let Tab { doc, view, .. } = tab;
         ui.horizontal(|ui| {
-            if let Some(p) = doc.save_progress() {
-                ui.add(
-                    egui::ProgressBar::new(p)
-                        .desired_width(120.0)
-                        .text("saving…"),
-                );
-            }
-            match &self.message {
-                Some((msg, _)) => {
-                    ui.label(RichText::new(msg).color(Color32::from_rgb(230, 160, 60)))
-                }
-                None => ui.label(
-                    doc.path()
-                        .map_or("unsaved".into(), |p| p.display().to_string()),
-                ),
-            };
+            // The right-hand fields come first; the message or path gets
+            // what is left and is cut short in narrow windows.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.macros.is_recording() {
                     ui.label(RichText::new("● REC").color(Color32::from_rgb(230, 70, 70)))
@@ -753,6 +739,23 @@ impl DnpApp {
                 }
                 ui.separator();
                 ui.label(format!("length: {}", human_size(doc.len())));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if let Some(p) = doc.save_progress() {
+                        ui.add(
+                            egui::ProgressBar::new(p)
+                                .desired_width(120.0)
+                                .text("saving…"),
+                        );
+                    }
+                    let text = match &self.message {
+                        Some((msg, _)) => RichText::new(msg).color(Color32::from_rgb(230, 160, 60)),
+                        None => RichText::new(
+                            doc.path()
+                                .map_or("unsaved".into(), |p| p.display().to_string()),
+                        ),
+                    };
+                    ui.add(egui::Label::new(text).truncate());
+                });
             });
         });
     }
