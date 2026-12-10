@@ -13,7 +13,7 @@ use dnp_core::search::{
     self, FilesQuery, FilesResult, FindAll, Job, JobStatus, MAX_MATCH, Mode, Query, Regex,
     ReplacePlan,
 };
-use eframe::egui::{self, Color32, Key, RichText, TextEdit};
+use eframe::egui::{self, Key, RichText, TextEdit};
 
 use super::{DialogReply, DnpApp, TabId};
 
@@ -601,7 +601,7 @@ impl DnpApp {
                     });
                 } else if let Some((msg, error)) = &s.status {
                     let color = if *error {
-                        Color32::from_rgb(230, 120, 90)
+                        super::error_color(ui.visuals())
                     } else {
                         ui.visuals().text_color()
                     };

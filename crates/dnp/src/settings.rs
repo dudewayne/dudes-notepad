@@ -35,6 +35,16 @@ pub struct Settings {
     pub ask_to_save_on_exit: bool,
     /// Size of the editor text in percent (menus are not affected).
     pub zoom: u16,
+    pub theme: ThemeChoice,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    /// Light or dark as the desktop prefers.
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 impl Default for Settings {
@@ -49,6 +59,7 @@ impl Default for Settings {
             languages: Vec::new(),
             ask_to_save_on_exit: false,
             zoom: ZOOM_DEFAULT,
+            theme: ThemeChoice::System,
         }
     }
 }

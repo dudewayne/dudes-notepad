@@ -1,6 +1,7 @@
 //! dnp — Dude's NotePad.
 
 mod app;
+mod appearance;
 mod backup;
 mod editor;
 mod settings;

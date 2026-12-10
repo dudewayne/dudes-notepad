@@ -25,7 +25,6 @@ use eframe::egui::{
 const MAX_LINE_BYTES: usize = 16 * 1024;
 const TAB_WIDTH: usize = 4;
 /// Background of search matches visible on screen.
-const MATCH_COLOR: Color32 = Color32::from_rgba_premultiplied(90, 70, 0, 90);
 const SCROLLBAR_W: f32 = 12.0;
 const TEXT_PAD: f32 = 4.0;
 /// Largest selection copied to the clipboard.
@@ -656,9 +655,19 @@ pub fn show(
 
     // ----- paint -----------------------------------------------------------
     let v = ui.visuals();
+    // Search hits: amber on dark, yellow marker on light backgrounds.
+    let match_color = if v.dark_mode {
+        Color32::from_rgba_unmultiplied(160, 125, 0, 90)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 215, 0, 140)
+    };
     let painter = ui.painter_at(rect);
+    // Solid shades: egui's faint_bg_color is a see-through tint that shows
+    // the black window background behind the editor in light mode.
+    let gutter_bg = v.extreme_bg_color.lerp_to_gamma(v.text_color(), 0.05);
+    let line_bg = v.extreme_bg_color.lerp_to_gamma(v.text_color(), 0.07);
     painter.rect_filled(text_rect, 0.0, v.extreme_bg_color);
-    painter.rect_filled(gutter, 0.0, v.faint_bg_color);
+    painter.rect_filled(gutter, 0.0, gutter_bg);
     let text_painter = painter.with_clip_rect(text_rect);
     let sel = st.selection();
     let text_x = text_rect.left() + TEXT_PAD - st.scroll_x;
@@ -681,7 +690,7 @@ pub fn show(
             Rect::from_min_size(pos2(text_rect.left(), y), vec2(text_rect.width(), m.row_h));
 
         if line == cursor_line && sel.is_empty() && st.block.is_none() {
-            text_painter.rect_filled(row_rect, 0.0, v.faint_bg_color);
+            text_painter.rect_filled(row_rect, 0.0, line_bg);
         }
         if let Some(b) = st.block
             && b.lines().contains(&line)
@@ -709,7 +718,7 @@ pub fn show(
                 let x0 = lv.x_of(lv.start + hit.start());
                 let x1 = lv.x_of(lv.start + hit.end());
                 let r = Rect::from_min_max(pos2(text_x + x0, y), pos2(text_x + x1, y + m.row_h));
-                text_painter.rect_filled(r, 2.0, MATCH_COLOR);
+                text_painter.rect_filled(r, 2.0, match_color);
             }
         }
         // Selection, including a sliver for a selected line break.
@@ -781,7 +790,7 @@ pub fn show(
     painter.rect_filled(
         Rect::from_min_max(hscrollbar.right_top(), rect.max),
         0.0,
-        v.faint_bg_color,
+        gutter_bg,
     );
     if max_scroll_x > 0.0 {
         let left = hscrollbar.left() + thumb_x(st.scroll_x);

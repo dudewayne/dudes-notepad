@@ -97,7 +97,7 @@ impl DnpApp {
         let mut action = None;
         egui::Panel::top("disk-notice").show(ui, |ui| {
             ui.horizontal(|ui| {
-                let warn = egui::Color32::from_rgb(230, 160, 60);
+                let warn = super::warn_color(ui.visuals());
                 match state {
                     DiskState::Changed => {
                         let mut text = format!("\"{name}\" was changed by another program.");

@@ -12,7 +12,7 @@ use dnp_core::{Document, SaveOutcome};
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 
 use crate::editor::{self, EditorState};
-use crate::settings::{SessionFile, Settings, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use crate::settings::{SessionFile, Settings, ThemeChoice, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 use dnp_syntax::{Lang, Syntax};
 
 mod disk;
@@ -170,6 +170,8 @@ pub struct DnpApp {
     /// Where unsaved text is kept between runs; `None` if unavailable.
     backups: Option<crate::backup::Store>,
     last_backup: Instant,
+    /// The desktop's light/dark preference, for ThemeChoice::System.
+    system_theme: crate::appearance::SystemTheme,
 }
 
 impl DnpApp {
@@ -196,8 +198,10 @@ impl DnpApp {
             last_disk_check: std::time::Instant::now(),
             backups: Self::open_backups(),
             last_backup: Instant::now(),
+            system_theme: crate::appearance::SystemTheme::watch(cc.egui_ctx.clone()),
         };
         app.macros = macros::Macros::from_saved(&app.settings.last_macro);
+        app.apply_theme(&cc.egui_ctx);
         // Ctrl+Plus/Minus/0 zoom the editor text (below), not the whole UI.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         app.push_tab(Document::new_empty());
@@ -224,6 +228,23 @@ impl DnpApp {
             app.open(f);
         }
         app
+    }
+
+    /// Switches egui between light and dark as the setting (or the
+    /// desktop) asks.
+    fn apply_theme(&self, ctx: &egui::Context) {
+        let wanted = match self.settings.theme {
+            ThemeChoice::Light => egui::Theme::Light,
+            ThemeChoice::Dark => egui::Theme::Dark,
+            ThemeChoice::System => self
+                .system_theme
+                .get()
+                .or_else(|| ctx.system_theme())
+                .unwrap_or(egui::Theme::Dark),
+        };
+        if ctx.theme() != wanted {
+            ctx.set_theme(wanted);
+        }
     }
 
     fn tab(&mut self) -> &mut Tab {
@@ -699,6 +720,14 @@ impl DnpApp {
                         self.settings.set_zoom(z.into());
                     }
                 });
+                ui.separator();
+                ui.menu_button("Theme", |ui| {
+                    let t = &mut self.settings.theme;
+                    ui.radio_value(t, ThemeChoice::System, "Follow Desktop")
+                        .on_hover_text("Light or dark as the desktop prefers");
+                    ui.radio_value(t, ThemeChoice::Light, "Light");
+                    ui.radio_value(t, ThemeChoice::Dark, "Dark");
+                });
             });
             ui.menu_button("Macro", |ui| {
                 let label = if self.macros.is_recording() { "Stop Recording" } else { "Start Recording" };
@@ -811,7 +840,7 @@ impl DnpApp {
             // what is left and is cut short in narrow windows.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.macros.is_recording() {
-                    ui.label(RichText::new("● REC").color(Color32::from_rgb(230, 70, 70)))
+                    ui.label(RichText::new("● REC").color(error_color(ui.visuals())))
                         .on_hover_text("Recording a macro (Ctrl+Shift+R to stop)");
                     ui.separator();
                 }
@@ -880,7 +909,7 @@ impl DnpApp {
                         );
                     }
                     let text = match &self.message {
-                        Some((msg, _)) => RichText::new(msg).color(Color32::from_rgb(230, 160, 60)),
+                        Some((msg, _)) => RichText::new(msg).color(warn_color(ui.visuals())),
                         None => RichText::new(
                             doc.path()
                                 .map_or("unsaved".into(), |p| p.display().to_string()),
@@ -947,6 +976,7 @@ impl DnpApp {
 
 impl eframe::App for DnpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.apply_theme(ui.ctx());
         self.poll_tabs();
         self.apply_pending();
         self.drop_stale_backups();
@@ -1068,6 +1098,24 @@ fn wayland_drops(cc: &eframe::CreationContext<'_>) -> Option<crate::wayland_dnd:
     // SAFETY: winit keeps the connection open until after `on_exit`, which
     // stops the listener (and so does dropping the app).
     unsafe { crate::wayland_dnd::Drops::start(h.display.as_ptr(), move || ctx.request_repaint()) }
+}
+
+/// Text colour for warnings, readable on light and dark backgrounds.
+pub(crate) fn warn_color(v: &egui::Visuals) -> Color32 {
+    if v.dark_mode {
+        Color32::from_rgb(230, 160, 60)
+    } else {
+        Color32::from_rgb(170, 90, 0)
+    }
+}
+
+/// Text colour for errors, readable on light and dark backgrounds.
+pub(crate) fn error_color(v: &egui::Visuals) -> Color32 {
+    if v.dark_mode {
+        Color32::from_rgb(230, 110, 90)
+    } else {
+        Color32::from_rgb(190, 40, 30)
+    }
 }
 
 fn human_size(bytes: usize) -> String {

@@ -16,6 +16,8 @@ libc = "0.2"
 log = "0.4.35"
 raw-window-handle = "0.6"
 rfd = "0.18.0"
+# Already used by rfd and accesskit; reads the desktop's light/dark setting.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 ron = "0.12"
 serde = { version = "1.0.230", features = ["derive"] }
 wayland-backend = { version = "0.3", features = ["client_system"] }

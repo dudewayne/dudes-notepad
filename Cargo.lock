@@ -856,6 +856,7 @@ dependencies = [
  "serde",
  "wayland-backend",
  "wayland-client",
+ "zbus",
 ]
 
 [[package]]

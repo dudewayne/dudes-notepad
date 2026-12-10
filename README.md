@@ -117,6 +117,10 @@ Files are editable once line indexing finishes (shown in the status bar).
 - Zoom the editor text with Ctrl+mouse wheel, Ctrl+Plus/Minus (Ctrl+0
   for 100%) or the slider under View, from 30% to 400%. Menus keep their
   size; the level is remembered and shown in the status bar when not 100%.
+- Light and dark themes: View → Theme follows the desktop by default
+  (read from the freedesktop settings portal, which GNOME, KDE, Cinnamon
+  and others fill in) and switches live when the desktop does; Light or
+  Dark can also be picked by hand. Without a portal dnp stays dark.
 - Column selection: typing, Backspace, Delete, cut, copy and paste act on
   every line of the block, as one undo step. A copied block pastes back as
   columns (short lines are padded). If your desktop uses Alt+drag to move
