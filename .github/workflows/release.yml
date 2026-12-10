@@ -45,7 +45,17 @@ jobs:
             exit 1
           fi
 
-      - uses: Swatinem/rust-cache@v2
+      # Only actions by GitHub or verified creators are allowed in this
+      # repository, so caching uses actions/cache directly.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-
 
       - name: Test
         run: cargo test --workspace --locked
