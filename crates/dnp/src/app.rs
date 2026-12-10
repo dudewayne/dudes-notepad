@@ -821,6 +821,13 @@ impl DnpApp {
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let mut close = None;
         let mut select = None;
+        // Registered before the tabs, so it only gets clicks on empty
+        // space: a double-click there opens a new tab, as in Notepad++.
+        let background = ui.interact(
+            ui.max_rect(),
+            ui.scope_id().with("tab-bar-background"),
+            egui::Sense::click(),
+        );
         egui::ScrollArea::horizontal().show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (i, tab) in self.tabs.iter().enumerate() {
@@ -846,6 +853,9 @@ impl DnpApp {
         }
         if let Some(i) = close {
             self.request_close(i);
+        }
+        if background.double_clicked() {
+            self.push_tab(Document::new_empty());
         }
     }
 

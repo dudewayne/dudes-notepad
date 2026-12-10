@@ -117,6 +117,7 @@ Files are editable once line indexing finishes (shown in the status bar).
 - Zoom the editor text with Ctrl+mouse wheel, Ctrl+Plus/Minus (Ctrl+0
   for 100%) or the slider under View, from 30% to 400%. Menus keep their
   size; the level is remembered and shown in the status bar when not 100%.
+- Double-click empty space in the tab bar for a new tab.
 - One window by default, like Notepad++: `dnp FILE…` while dnp runs on
   the same display opens the files as tabs in the running window and
   brings it to the front. Allow more windows under Settings → Preferences,
