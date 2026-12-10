@@ -25,6 +25,11 @@ All notable changes to dnp are listed here. The format follows
   Notepad++. A new file takes the lowest number no open new file uses, and
   keeps its name across restarts.
 
+### Fixed
+
+- The applications menu entry and the package description now read
+  "Dude's Notepad", matching the title bar and the About dialog.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

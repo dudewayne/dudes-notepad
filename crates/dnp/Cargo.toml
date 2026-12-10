@@ -34,7 +34,7 @@ license-file = ["../../LICENSE", "0"]
 section = "editors"
 priority = "optional"
 extended-description = """\
-dnp (Dude's NotePad) is a Notepad++-style text editor built to open \
+dnp (Dude's Notepad) is a Notepad++-style text editor built to open \
 multi-GB files instantly. It has tabs, regex search and replace, find in \
 files, syntax highlighting, column editing, macros and many encodings."""
 depends = "$auto, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libfontconfig1, libvulkan1 | libegl1"

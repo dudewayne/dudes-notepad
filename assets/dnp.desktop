@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Dude's NotePad
+Name=Dude's Notepad
 GenericName=Text Editor
 Comment=Edit text files, including very large ones
 Exec=dnp %F

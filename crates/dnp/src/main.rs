@@ -1,4 +1,4 @@
-//! dnp — Dude's NotePad.
+//! dnp — Dude's Notepad.
 
 mod app;
 mod appearance;
