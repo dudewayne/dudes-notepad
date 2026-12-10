@@ -1,0 +1,123 @@
+# Builds dnp and packages it as .deb, .rpm and Arch .pkg.tar.zst.
+#
+# - Pushing a tag like v0.2.0 publishes a GitHub release with the packages.
+#   The tag must match the version in Cargo.toml.
+# - Running the workflow by hand (Actions → Release → Run workflow) only
+#   builds the packages and keeps them as workflow artifacts: a test run.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # glibc 2.35: old enough that the binary runs on current Debian, Ubuntu
+    # (22.04 and later), Fedora, openSUSE and Arch.
+    container: ubuntu:22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git pkg-config
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v4
+
+      - name: Read the version
+        id: version
+        shell: bash
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked \
+            | grep -o '"name":"dnp","version":"[^"]*"' | cut -d'"' -f8)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --locked -p dnp
+
+      - name: Package .deb and .rpm
+        run: |
+          cargo install --locked cargo-deb cargo-generate-rpm
+          cargo deb -p dnp --no-build --locked
+          cargo generate-rpm -p crates/dnp
+          mkdir -p dist
+          cp target/debian/*.deb target/generate-rpm/*.rpm dist/
+
+      - name: Collect files for the Arch package
+        run: |
+          mkdir -p arch
+          cp target/release/dnp assets/dnp.desktop assets/dnp.svg assets/dnp.png \
+            LICENSE README.md packaging/arch/PKGBUILD arch/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-rpm
+          path: dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-input
+          path: arch/
+
+  arch:
+    needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: arch-input
+          path: arch
+      - name: Build the package
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          # makepkg refuses to run as root.
+          useradd -m builder
+          chmod +x arch/dnp
+          sed -i "s/^pkgver=.*/pkgver=$VERSION/" arch/PKGBUILD
+          chown -R builder arch
+          cd arch && sudo -u builder makepkg --nodeps --noconfirm
+          mkdir -p ../dist && cp *.pkg.tar.zst ../dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: dist/
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build, arch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum *.deb *.rpm *.pkg.tar.zst > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "dnp ${GITHUB_REF_NAME#v}" --generate-notes \
+            *.deb *.rpm *.pkg.tar.zst SHA256SUMS

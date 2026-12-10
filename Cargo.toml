@@ -9,6 +9,7 @@ license = "MIT"
 
 [profile.release]
 lto = "thin"
+strip = true
 codegen-units = 1
 
 # Keep the editor responsive in debug builds: optimise dependencies.

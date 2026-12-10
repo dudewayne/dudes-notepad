@@ -20,6 +20,29 @@ scripts/install.sh
 
 `scripts/install.sh --uninstall` removes those files again.
 
+## Releases
+
+Each release on GitHub has a `.deb` (Debian, Ubuntu, Mint), an `.rpm`
+(Fedora, openSUSE) and an Arch package (`.pkg.tar.zst`), plus `SHA256SUMS`.
+They need glibc 2.35 or newer (Ubuntu 22.04 and later).
+
+To make a release:
+
+1. Raise `version` in the root `Cargo.toml` (e.g. to `0.2.0`), run
+   `cargo build` so `Cargo.lock` follows, and commit.
+2. Tag the commit and push the tag:
+
+   ```bash
+   git tag -s v0.2.0 -m "dnp 0.2.0"
+   git push origin v0.2.0
+   ```
+
+The workflow in `.github/workflows/release.yml` runs the tests, builds the
+packages and publishes the release; it refuses a tag that does not match
+the version. Running the workflow by hand (Actions → Release → Run
+workflow) builds the packages as downloadable artifacts without
+publishing anything.
+
 ## Layout
 
 - `crates/dnp-core` — GUI-independent text engine: memory-mapped sources,

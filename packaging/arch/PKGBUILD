@@ -1,0 +1,26 @@
+# Packages the dnp binary built by the release workflow (like an AUR -bin
+# package). Expects next to it: dnp, dnp.desktop, dnp.svg, dnp.png,
+# LICENSE and README.md. The workflow sets pkgver from the release tag.
+pkgname=dnp
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Fast Notepad++-style text editor that opens huge files instantly"
+arch=('x86_64')
+url="https://github.com/dudewayne/dudes-notepad"
+license=('MIT')
+# Loaded at run time (the binary itself links only against glibc).
+depends=('glibc' 'gcc-libs' 'wayland' 'libxkbcommon' 'libxkbcommon-x11'
+         'libx11' 'libxcursor' 'libxi' 'fontconfig' 'libglvnd')
+optdepends=('vulkan-icd-loader: Vulkan rendering instead of OpenGL'
+            'xdg-desktop-portal: file open and save dialogs')
+source=('dnp' 'dnp.desktop' 'dnp.svg' 'dnp.png' 'LICENSE' 'README.md')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+package() {
+    install -Dm755 dnp "$pkgdir/usr/bin/dnp"
+    install -Dm644 dnp.desktop "$pkgdir/usr/share/applications/dnp.desktop"
+    install -Dm644 dnp.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/dnp.svg"
+    install -Dm644 dnp.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/dnp.png"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/dnp/LICENSE"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/dnp/README.md"
+}

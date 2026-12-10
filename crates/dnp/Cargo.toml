@@ -3,6 +3,8 @@ name = "dnp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Fast Notepad++-style text editor for Linux that opens huge files instantly"
+repository = "https://github.com/dudewayne/dudes-notepad"
 
 [dependencies]
 anyhow = "1.0.105"
@@ -18,4 +20,56 @@ ron = "0.12"
 serde = { version = "1.0.230", features = ["derive"] }
 wayland-backend = { version = "0.3", features = ["client_system"] }
 wayland-client = "0.31"
+
+# ----- packaging (see .github/workflows/release.yml) -------------------------
+# The binary links only against libc; windowing, keyboard and graphics
+# libraries are loaded at run time, so they are listed by hand.
+
+[package.metadata.deb]
+maintainer = "dudewayne <143075815+dudewayne@users.noreply.github.com>"
+copyright = "dudewayne"
+license-file = ["../../LICENSE", "0"]
+section = "editors"
+priority = "optional"
+extended-description = """\
+dnp (Dude's NotePad) is a Notepad++-style text editor built to open \
+multi-GB files instantly. It has tabs, regex search and replace, find in \
+files, syntax highlighting, column editing, macros and many encodings."""
+depends = "$auto, libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libfontconfig1, libvulkan1 | libegl1"
+recommends = "xdg-desktop-portal, mesa-vulkan-drivers | libegl-mesa0"
+assets = [
+    ["target/release/dnp", "usr/bin/", "755"],
+    ["../../assets/dnp.desktop", "usr/share/applications/", "644"],
+    ["../../assets/dnp.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../assets/dnp.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["../../README.md", "usr/share/doc/dnp/", "644"],
+]
+
+[package.metadata.generate-rpm]
+summary = "Fast Notepad++-style text editor that opens huge files instantly"
+url = "https://github.com/dudewayne/dudes-notepad"
+assets = [
+    { source = "target/release/dnp", dest = "/usr/bin/dnp", mode = "755" },
+    { source = "../../assets/dnp.desktop", dest = "/usr/share/applications/dnp.desktop", mode = "644" },
+    { source = "../../assets/dnp.svg", dest = "/usr/share/icons/hicolor/scalable/apps/dnp.svg", mode = "644" },
+    { source = "../../assets/dnp.png", dest = "/usr/share/icons/hicolor/256x256/apps/dnp.png", mode = "644" },
+    { source = "../../README.md", dest = "/usr/share/doc/dnp/README.md", mode = "644", doc = true },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/dnp/LICENSE", mode = "644" },
+]
+
+# Library names instead of package names: the same RPM installs on Fedora
+# and openSUSE, which name the packages differently.
+[package.metadata.generate-rpm.requires]
+"libwayland-client.so.0()(64bit)" = "*"
+"libxkbcommon.so.0()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+"libX11.so.6()(64bit)" = "*"
+"libX11-xcb.so.1()(64bit)" = "*"
+"libXcursor.so.1()(64bit)" = "*"
+"libXi.so.6()(64bit)" = "*"
+"libfontconfig.so.1()(64bit)" = "*"
+"(libvulkan.so.1()(64bit) or libEGL.so.1()(64bit))" = "*"
+
+[package.metadata.generate-rpm.recommends]
+"xdg-desktop-portal" = "*"
 
