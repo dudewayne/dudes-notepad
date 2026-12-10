@@ -60,6 +60,10 @@ pub struct EditorState {
     /// Plain drags and Shift+arrows make column selections (for desktops
     /// where Alt+drag moves windows).
     pub column_mode: bool,
+    /// Highlight other occurrences of a selected whole word (set by the app).
+    pub smart_highlight: bool,
+    /// The selected word and its compiled pattern, kept between frames.
+    word_pattern: Option<(Vec<u8>, Regex)>,
     block_drag: bool,
     /// While recording a macro: the keyboard and clipboard events handled.
     pub recorder: Option<Vec<Event>>,
@@ -91,6 +95,8 @@ impl Default for EditorState {
             reveal: false,
             block: None,
             column_mode: false,
+            smart_highlight: true,
+            word_pattern: None,
             block_drag: false,
             recorder: None,
             rows: 1,
@@ -707,6 +713,24 @@ pub fn show(
     let sel = st.selection();
     let text_x = text_rect.left() + TEXT_PAD - st.scroll_x;
 
+    // Smart highlighting: a selected whole word marks its other occurrences.
+    let word = (st.smart_highlight && st.block.is_none() && doc.is_ready())
+        .then(|| doc.selected_word(sel.clone()))
+        .flatten();
+    match word {
+        Some(w) if st.word_pattern.as_ref().is_none_or(|(k, _)| *k != w) => {
+            st.word_pattern = dnp_core::search::word_regex(&w).map(|re| (w, re));
+        }
+        Some(_) => {}
+        None => st.word_pattern = None,
+    }
+    let word_re = st.word_pattern.as_ref().map(|(_, re)| re.clone());
+    let word_color = if v.dark_mode {
+        Color32::from_rgba_unmultiplied(60, 170, 90, 80)
+    } else {
+        Color32::from_rgba_unmultiplied(80, 200, 110, 110)
+    };
+
     if let Some(syn) = syntax {
         let first = doc.line_range(st.top_line).map_or(doc.len(), |r| r.start);
         let last = doc
@@ -746,6 +770,19 @@ pub fn show(
                 let x1 = text_x + cols.end as f32 * m.char_w;
                 let r = Rect::from_min_max(pos2(x0, y), pos2(x1, y + m.row_h));
                 text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
+            }
+        }
+        if let Some(re) = &word_re {
+            for hit in re.find_iter(&lv.bytes).take(1000) {
+                let (a, b) = (lv.start + hit.start(), lv.start + hit.end());
+                if a == sel.start && b == sel.end {
+                    continue;
+                }
+                let r = Rect::from_min_max(
+                    pos2(text_x + lv.x_of(a), y),
+                    pos2(text_x + lv.x_of(b), y + m.row_h),
+                );
+                text_painter.rect_filled(r, 2.0, word_color);
             }
         }
         if let Some(re) = highlight {

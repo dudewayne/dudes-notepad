@@ -1121,6 +1121,7 @@ impl eframe::App for DnpApp {
         let repaint = self.repaint_fn();
         let tab = &mut self.tabs[self.active];
         tab.view.column_mode = self.settings.column_mode;
+        tab.view.smart_highlight = self.settings.smart_highlight;
         tab.view.zoom = f32::from(self.settings.zoom) / 100.0;
         tab.refresh_syntax();
         if let Some(syntax) = &mut tab.syntax {

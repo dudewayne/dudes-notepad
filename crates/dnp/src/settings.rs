@@ -25,6 +25,8 @@ pub struct Settings {
     pub auto_reload: bool,
     /// Plain drags and Shift+arrows select columns.
     pub column_mode: bool,
+    /// Selecting a whole word highlights its other occurrences.
+    pub smart_highlight: bool,
     /// The last recorded macro, as RON text: should a newer egui change its
     /// event format, only the macro is lost, not the other settings.
     pub last_macro: String,
@@ -58,6 +60,7 @@ impl Default for Settings {
             session_active: 0,
             auto_reload: false,
             column_mode: false,
+            smart_highlight: true,
             last_macro: String::new(),
             languages: Vec::new(),
             ask_to_save_on_exit: false,

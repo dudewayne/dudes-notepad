@@ -340,6 +340,15 @@ pub struct ReplacePlan {
     pub repl: Vec<u8>,
 }
 
+/// Matches `word` as a whole word, ignoring case (smart highlighting).
+pub fn word_regex(word: &[u8]) -> Option<Regex> {
+    let word = std::str::from_utf8(word).ok()?;
+    regex::bytes::RegexBuilder::new(&format!(r"\b{}\b", regex::escape(word)))
+        .case_insensitive(true)
+        .build()
+        .ok()
+}
+
 /// `None` if cancelled.
 pub fn plan_replace_all(
     snap: &Snapshot,

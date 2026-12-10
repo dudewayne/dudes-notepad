@@ -782,6 +782,17 @@ impl Document {
         chars.peek().map_or(to, |&(o, _)| pos + o)
     }
 
+    /// The selected text if `sel` is exactly one whole word (letters,
+    /// digits, `_`), for highlighting its other occurrences.
+    pub fn selected_word(&self, sel: Range<usize>) -> Option<Vec<u8>> {
+        if sel.is_empty() || sel.len() > 256 || self.word_at(sel.start) != sel {
+            return None;
+        }
+        let bytes = self.slice(sel);
+        let whole = text::decode(&bytes).all(|(_, c)| text::class_of(c) == CharClass::Word);
+        whole.then_some(bytes)
+    }
+
     /// The word (or run of spaces/punctuation) around `pos` (double-click).
     pub fn word_at(&self, pos: usize) -> Range<usize> {
         let line = self.line_content(self.line_of_offset(pos)).unwrap_or(0..0);
@@ -851,6 +862,28 @@ mod tests {
 
     fn text_of(doc: &Document) -> String {
         String::from_utf8(doc.slice(0..doc.len())).unwrap()
+    }
+
+    #[test]
+    fn selected_word_and_its_occurrences() {
+        let doc = doc_from("let foo_1 = Foo_1 + foo_10; über\nfoo_1.x\n");
+        let w = |r: Range<usize>| doc.selected_word(r).map(|b| String::from_utf8(b).unwrap());
+        assert_eq!(w(4..9).as_deref(), Some("foo_1"));
+        assert_eq!(w(28..33).as_deref(), Some("über"));
+        // Part of a word, several words, punctuation, spaces: nothing.
+        assert_eq!(w(4..7), None);
+        assert_eq!(w(0..9), None);
+        assert_eq!(w(10..11), None);
+        assert_eq!(w(3..4), None);
+        assert_eq!(w(4..4), None);
+
+        let re = crate::search::word_regex(b"foo_1").unwrap();
+        let text = doc.slice(0..doc.len());
+        let hits: Vec<_> = re.find_iter(&text).map(|m| m.start()).collect();
+        // Case is ignored; "foo_10" is another word.
+        assert_eq!(hits, [4, 12, 34]);
+        let re = crate::search::word_regex("über".as_bytes()).unwrap();
+        assert_eq!(re.find_iter(&text).count(), 1);
     }
 
     #[test]
