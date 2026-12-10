@@ -117,6 +117,7 @@ Files are editable once line indexing finishes (shown in the status bar).
 - Zoom the editor text with Ctrl+mouse wheel, Ctrl+Plus/Minus (Ctrl+0
   for 100%) or the slider under View, from 30% to 400%. Menus keep their
   size; the level is remembered and shown in the status bar when not 100%.
+- Right-click in the text for Undo, Redo, Cut, Copy, Paste, Delete and Select All.
 - Selecting a whole word (for example with a double-click) highlights its
   other occurrences on screen, ignoring case; turn it off in Preferences.
 - Bookmarks: click the margin next to a line number (or press Ctrl+F2) to

@@ -64,6 +64,9 @@ pub struct EditorState {
     pub smart_highlight: bool,
     /// The selected word and its compiled pattern, kept between frames.
     word_pattern: Option<(Vec<u8>, Regex)>,
+    /// Pass in which the context menu asked for the clipboard: its Paste
+    /// event may come before the editor has its focus back.
+    paste_requested: Option<u64>,
     block_drag: bool,
     /// While recording a macro: the keyboard and clipboard events handled.
     pub recorder: Option<Vec<Event>>,
@@ -97,6 +100,7 @@ impl Default for EditorState {
             column_mode: false,
             smart_highlight: true,
             word_pattern: None,
+            paste_requested: None,
             block_drag: false,
             recorder: None,
             rows: 1,
@@ -418,9 +422,21 @@ pub fn show(
     let mut follow_cursor = false;
 
     // ----- keyboard & clipboard --------------------------------------------
-    if focused {
+    let pass = ui.ctx().cumulative_pass_nr();
+    let paste_due = st.paste_requested.filter(|&p| pass <= p + 3).is_some();
+    if !paste_due {
+        st.paste_requested = None;
+    }
+    if focused || paste_due {
         let events = ui.input(|i| i.events.clone());
         for ev in events {
+            let is_paste = matches!(ev, Event::Paste(_));
+            if !focused && !is_paste {
+                continue;
+            }
+            if is_paste {
+                st.paste_requested = None;
+            }
             if let Some(rec) = &mut st.recorder
                 && is_recordable(&ev)
             {
@@ -593,6 +609,25 @@ pub fn show(
         st.anchor = w.start;
         st.cursor = w.end;
     }
+
+    // ----- context menu ----------------------------------------------------
+    // A right-click outside the selection first moves the cursor there.
+    if response.secondary_clicked()
+        && st.block.is_none()
+        && let Some(p) = response.interact_pointer_pos()
+        && text_rect.contains(p)
+    {
+        let at = pos_at(doc, st, p);
+        let sel = st.selection();
+        if !(sel.start <= at && at <= sel.end && !sel.is_empty()) {
+            doc.break_undo_group();
+            st.set_cursor(at, false);
+            st.desired_x = None;
+        }
+    }
+    response.context_menu(|ui| {
+        follow_cursor |= context_menu(ui, doc, st, &m, rows);
+    });
 
     // ----- scrollbar -------------------------------------------------------
     let sb = ui.interact(scrollbar, id.with("vscroll"), Sense::click_and_drag());
@@ -886,6 +921,72 @@ pub fn show(
     }
 
     response
+}
+
+/// The right-click menu. Each entry runs as the matching keyboard
+/// shortcut would, so column selections and macro recording work alike.
+fn context_menu(
+    ui: &mut Ui,
+    doc: &mut Document,
+    st: &mut EditorState,
+    m: &Metrics,
+    rows: usize,
+) -> bool {
+    let key = |key: Key, modifiers: Modifiers| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
+    let has_sel = st.block.is_some() || !st.selection().is_empty();
+    let editable = doc.is_editable();
+    let entry = |ui: &mut Ui, label: &str, shortcut: &str, enabled: bool| {
+        ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut))
+            .clicked()
+    };
+    let mut event = None;
+    if entry(ui, "Undo", "Ctrl+Z", editable) {
+        event = Some(key(Key::Z, Modifiers::COMMAND));
+    }
+    if entry(ui, "Redo", "Ctrl+Y", editable) {
+        event = Some(key(Key::Y, Modifiers::COMMAND));
+    }
+    ui.separator();
+    if entry(ui, "Cut", "Ctrl+X", has_sel && editable) {
+        event = Some(Event::Cut);
+    }
+    if entry(ui, "Copy", "Ctrl+C", has_sel) {
+        event = Some(Event::Copy);
+    }
+    let mut clicked = false;
+    if entry(ui, "Paste", "Ctrl+V", editable) {
+        // The clipboard arrives as a Paste event on the next frame.
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        ui.ctx().request_repaint();
+        st.paste_requested = Some(ui.ctx().cumulative_pass_nr());
+        clicked = true;
+    }
+    if entry(ui, "Delete", "Del", has_sel && editable) {
+        event = Some(key(Key::Delete, Modifiers::NONE));
+    }
+    ui.separator();
+    if entry(ui, "Select All", "Ctrl+A", true) {
+        st.block = None;
+        st.anchor = 0;
+        st.cursor = doc.len();
+        st.desired_x = None;
+        clicked = true;
+    }
+    if clicked || event.is_some() {
+        st.focus();
+    }
+    let Some(ev) = event else { return false };
+    if let Some(rec) = &mut st.recorder {
+        rec.push(ev.clone());
+    }
+    handle_event(ui, doc, st, m, &ev, rows)
 }
 
 /// Events a macro records: typing, editing keys and the clipboard.
