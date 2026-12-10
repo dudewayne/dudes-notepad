@@ -68,6 +68,8 @@ jobs:
           # The cache may already hold them (without cargo's install records).
           command -v cargo-deb || cargo install --locked cargo-deb
           command -v cargo-generate-rpm || cargo install --locked cargo-generate-rpm
+          # The cache keeps target/: drop packages built by earlier runs.
+          rm -rf target/debian target/generate-rpm
           cargo deb -p dnp --no-build --locked
           cargo generate-rpm -p crates/dnp
           mkdir -p dist
