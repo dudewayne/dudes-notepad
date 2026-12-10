@@ -18,6 +18,7 @@ use dnp_syntax::{Lang, Syntax};
 mod disk;
 mod encoding;
 mod macros;
+mod prefs;
 mod search;
 mod unsaved;
 use search::{Action, SearchPanel, SearchUi};
@@ -172,6 +173,8 @@ pub struct DnpApp {
     last_backup: Instant,
     /// The desktop's light/dark preference, for ThemeChoice::System.
     system_theme: crate::appearance::SystemTheme,
+    /// Settings → Preferences is showing.
+    prefs_open: bool,
 }
 
 impl DnpApp {
@@ -199,6 +202,7 @@ impl DnpApp {
             backups: Self::open_backups(),
             last_backup: Instant::now(),
             system_theme: crate::appearance::SystemTheme::watch(cc.egui_ctx.clone()),
+            prefs_open: false,
         };
         app.macros = macros::Macros::from_saved(&app.settings.last_macro);
         app.apply_theme(&cc.egui_ctx);
@@ -765,6 +769,11 @@ impl DnpApp {
                     pick(ui, LangChoice::Fixed(l), l.name);
                 }
             });
+            ui.menu_button("Settings", |ui| {
+                if ui.button("Preferences…").clicked() {
+                    self.prefs_open = true;
+                }
+            });
             ui.menu_button("Help", |ui| {
                 ui.label(format!("dnp {}", env!("CARGO_PKG_VERSION")));
             });
@@ -1053,6 +1062,7 @@ impl eframe::App for DnpApp {
         self.search_window(ui.ctx());
         self.goto_dialog(ui.ctx());
         self.run_dialog(ui);
+        self.preferences(ui.ctx());
 
         let busy = self.tabs.iter().any(|t| t.doc.is_saving())
             || !self.tabs[self.active].doc.is_ready()
