@@ -11,6 +11,9 @@ use std::sync::Arc;
 use dnp_core::Document;
 use dnp_core::search::Regex;
 use dnp_syntax::{Kind, Span, Syntax};
+
+mod column;
+pub use column::Block;
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, Event, EventFilter, FontId, Galley, Key, Modifiers, Pos2,
     Rect, Sense, Stroke, TextStyle, Ui, Vec2, pos2, text::CCursor, vec2,
@@ -52,6 +55,17 @@ pub struct EditorState {
     pub notice: Option<String>,
     /// Scroll the cursor into view (centred) once the document is ready.
     reveal: bool,
+    /// Column (rectangular) selection; the plain cursor then sits on its
+    /// active corner.
+    pub block: Option<Block>,
+    /// Plain drags and Shift+arrows make column selections (for desktops
+    /// where Alt+drag moves windows).
+    pub column_mode: bool,
+    block_drag: bool,
+    /// While recording a macro: the keyboard and clipboard events handled.
+    pub recorder: Option<Vec<Event>>,
+    /// Visible rows last frame (for PageUp/Down during macro playback).
+    rows: usize,
 }
 
 impl Default for EditorState {
@@ -71,6 +85,11 @@ impl Default for EditorState {
             want_focus: true,
             notice: None,
             reveal: false,
+            block: None,
+            column_mode: false,
+            block_drag: false,
+            recorder: None,
+            rows: 1,
         }
     }
 }
@@ -92,20 +111,27 @@ impl EditorState {
         self.pending_top = Some(top_line);
     }
 
-    /// First visible line.
     /// Selects `range` (cursor at its end) and scrolls it into view.
     pub fn select(&mut self, range: Range<usize>) {
+        self.block = None;
         self.anchor = range.start;
         self.cursor = range.end;
         self.desired_x = None;
         self.reveal = true;
     }
 
+    /// `(lines, columns)` of the column selection, if there is one.
+    pub fn block_size(&self) -> Option<(usize, usize)> {
+        self.block.map(|b| b.size())
+    }
+
+    /// First visible line.
     pub fn top_line(&self) -> usize {
         self.pending_top.unwrap_or(self.top_line)
     }
 
     fn set_cursor(&mut self, pos: usize, extend: bool) {
+        self.block = None;
         self.cursor = pos;
         if !extend {
             self.anchor = pos;
@@ -330,6 +356,7 @@ pub fn show(
         st.pending_top = None;
     }
     let rows = ((text_rect.height() / m.row_h).floor() as usize).max(1);
+    st.rows = rows;
     let max_top = line_count.saturating_sub(rows);
 
     // ----- focus -----------------------------------------------------------
@@ -358,6 +385,11 @@ pub fn show(
     if focused {
         let events = ui.input(|i| i.events.clone());
         for ev in events {
+            if let Some(rec) = &mut st.recorder
+                && is_recordable(&ev)
+            {
+                rec.push(ev.clone());
+            }
             follow_cursor |= handle_event(ui, doc, st, &m, &ev, rows);
         }
     }
@@ -388,16 +420,58 @@ pub fn show(
         }
     };
 
-    let (pressed, down, pointer, shift) = ui.input(|i| {
+    // Line and display column under the pointer, for column selections.
+    let line_col_at = |p: Pos2| -> (usize, usize) {
+        let row = ((p.y - text_rect.top()) / m.row_h).floor();
+        let line = (st.top_line as f64 + row as f64).clamp(0.0, (line_count - 1) as f64) as usize;
+        let x = p.x - text_rect.left() - TEXT_PAD + st.scroll_x;
+        (line, (x / m.char_w).round().max(0.0) as usize)
+    };
+    let (pressed, down, pointer, shift, alt) = ui.input(|i| {
         (
             i.pointer.primary_pressed(),
             i.pointer.primary_down(),
             i.pointer.interact_pos(),
             i.modifiers.shift,
+            i.modifiers.alt,
         )
     });
     if let Some(p) = pointer {
-        if pressed && uncovered && text_rect.contains(p) {
+        if pressed && uncovered && text_rect.contains(p) && (alt || st.column_mode) {
+            doc.break_undo_group();
+            let at = line_col_at(p);
+            match &mut st.block {
+                Some(b) if shift => b.active = at,
+                _ if shift => {
+                    let from = (
+                        doc.line_of_offset(st.cursor),
+                        column::col_of_pos(doc, st.cursor),
+                    );
+                    st.block = Some(Block {
+                        anchor: from,
+                        active: at,
+                    });
+                }
+                _ => st.block = Some(Block::at(at.0, at.1)),
+            }
+            column::sync_cursor(doc, st);
+            st.block_drag = true;
+            st.desired_x = None;
+        } else if st.block_drag && down {
+            let at = line_col_at(p);
+            if let Some(b) = &mut st.block {
+                b.active = at;
+            }
+            column::sync_cursor(doc, st);
+            if p.y < text_rect.top() {
+                st.top_line = st.top_line.saturating_sub(1);
+            } else if p.y > text_rect.bottom() {
+                st.top_line = (st.top_line + 1).min(max_top);
+            }
+            if p.y < text_rect.top() || p.y > text_rect.bottom() {
+                ui.ctx().request_repaint();
+            }
+        } else if pressed && uncovered && text_rect.contains(p) {
             doc.break_undo_group();
             st.set_cursor(pos_at(doc, st, p), shift);
             st.selecting = true;
@@ -425,8 +499,11 @@ pub fn show(
     }
     if !down {
         st.selecting = false;
+        st.block_drag = false;
     }
-    if response.triple_clicked() {
+    if st.block.is_some() {
+        // Double and triple clicks select words and lines, not columns.
+    } else if response.triple_clicked() {
         let line = doc.line_of_offset(st.cursor);
         if let Some(r) = doc.line_range(line) {
             st.anchor = r.start;
@@ -554,8 +631,29 @@ pub fn show(
         let row_rect =
             Rect::from_min_size(pos2(text_rect.left(), y), vec2(text_rect.width(), m.row_h));
 
-        if line == cursor_line && sel.is_empty() {
+        if line == cursor_line && sel.is_empty() && st.block.is_none() {
             text_painter.rect_filled(row_rect, 0.0, v.faint_bg_color);
+        }
+        if let Some(b) = st.block
+            && b.lines().contains(&line)
+        {
+            let cols = b.cols();
+            let x0 = text_x + cols.start as f32 * m.char_w;
+            if cols.is_empty() {
+                let color = if focused {
+                    v.text_cursor.stroke.color
+                } else {
+                    v.weak_text_color()
+                };
+                text_painter.line_segment(
+                    [pos2(x0, y + 1.0), pos2(x0, y + m.row_h - 1.0)],
+                    Stroke::new(2.0, color),
+                );
+            } else {
+                let x1 = text_x + cols.end as f32 * m.char_w;
+                let r = Rect::from_min_max(pos2(x0, y), pos2(x1, y + m.row_h));
+                text_painter.rect_filled(r, 0.0, v.selection.bg_fill);
+            }
         }
         if let Some(re) = highlight {
             for hit in re.find_iter(&lv.bytes).take(1000).filter(|h| !h.is_empty()) {
@@ -598,6 +696,7 @@ pub fn show(
 
     // Cursor (steady, no blinking: keeps idle CPU at zero).
     if (st.top_line..st.top_line + rows + 1).contains(&cursor_line)
+        && st.block.is_none()
         && let Some(lv) = &cursor_view
     {
         let x = text_x + lv.x_of(st.cursor);
@@ -652,6 +751,34 @@ pub fn show(
     response
 }
 
+/// Events a macro records: typing, editing keys and the clipboard.
+fn is_recordable(ev: &Event) -> bool {
+    matches!(
+        ev,
+        Event::Text(_)
+            | Event::Paste(_)
+            | Event::Copy
+            | Event::Cut
+            | Event::Key { pressed: true, .. }
+    )
+}
+
+/// Replays recorded macro events, as if typed. Returns false when the
+/// document refused an edit (read-only), so a repeat loop can stop.
+pub fn play(ui: &Ui, doc: &mut Document, st: &mut EditorState, events: &[Event]) -> bool {
+    let m = Metrics::new(ui);
+    doc.break_undo_group();
+    for ev in events {
+        handle_event(ui, doc, st, &m, ev, st.rows);
+        if st.notice.is_some() {
+            return false;
+        }
+    }
+    doc.break_undo_group();
+    st.reveal = true;
+    true
+}
+
 /// Applies one input event. Returns true if the cursor should be scrolled
 /// into view.
 fn handle_event(
@@ -662,8 +789,17 @@ fn handle_event(
     ev: &Event,
     rows: usize,
 ) -> bool {
+    if let Some(handled) = column::handle_event(ui, doc, st, ev) {
+        return handled;
+    }
     match ev {
         Event::Text(t) => insert(doc, st, t.as_bytes()),
+        Event::Paste(t)
+            if st.selection().is_empty()
+                && let Some(lines) = column::as_copied_block(t) =>
+        {
+            column::paste_block_at_cursor(doc, st, &lines)
+        }
         Event::Paste(t) => {
             let t = normalize_newlines(t, doc.line_ending.as_str());
             insert(doc, st, t.as_bytes())
@@ -697,6 +833,10 @@ fn handle_key(
     mods: Modifiers,
     rows: usize,
 ) -> bool {
+    if let Some(d) = column::block_arrow(key, mods, st.column_mode) {
+        column::extend(doc, st, d);
+        return true;
+    }
     let ctrl = mods.command;
     let shift = mods.shift;
     let sel = st.selection();

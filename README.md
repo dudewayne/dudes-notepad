@@ -42,6 +42,8 @@ The binary ends up at `target/release/dnp`.
 | Ctrl+F / Ctrl+H / Ctrl+Shift+F | Find / replace / find in files |
 | F3 / Shift+F3 | Find next / previous |
 | Ctrl+G | Go to line |
+| Alt+drag, Alt+Shift+arrows | Column (rectangular) selection |
+| Ctrl+Shift+R / Ctrl+Shift+P | Record macro (start/stop) / play it back |
 | Ctrl+←/→, Ctrl+Backspace/Delete | Word motion / word delete |
 | Home (twice) | First non-blank, then column 0 |
 | Ctrl+↑/↓ | Scroll without moving the cursor |
@@ -68,3 +70,14 @@ Files are editable once line indexing finishes (shown in the status bar).
   Language menu. Parsing is incremental and runs in the background; only
   the visible lines are queried. Files over 4 MiB (or not UTF-8) are shown
   as plain text, since a parse tree needs about 45 bytes per source byte.
+- Column selection: typing, Backspace, Delete, cut, copy and paste act on
+  every line of the block, as one undo step. A copied block pastes back as
+  columns (short lines are padded). If your desktop uses Alt+drag to move
+  windows, turn on Edit → Column Selection Mode instead.
+- Macros record typing, editing keys and clipboard actions (not mouse
+  clicks or searches). Macro → Run a Macro Multiple Times runs it N times
+  or until the end of the file. The macro lasts until dnp exits.
+- Files changed by another program are noticed within 2 seconds: a bar
+  offers Reload or Keep mine. With "Always reload unmodified files" they
+  reload silently, following the end of the file like `tail -f` when the
+  cursor is there. Deleted files can be kept open (saving writes them again).

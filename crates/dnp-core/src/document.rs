@@ -103,8 +103,39 @@ fn tracked(
     });
 }
 
+/// What the file on disk looked like when last read or written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DiskStamp {
+    len: u64,
+    mtime: std::time::SystemTime,
+    inode: u64,
+}
+
+impl DiskStamp {
+    fn of(path: &Path) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let m = fs::metadata(path).ok()?;
+        Some(Self {
+            len: m.len(),
+            mtime: m.modified().ok()?,
+            inode: m.ino(),
+        })
+    }
+}
+
+/// How the file on disk compares to what the document last read or wrote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskState {
+    Same,
+    /// Written by another program since.
+    Changed,
+    /// Deleted or renamed away.
+    Missing,
+}
+
 pub struct Document {
     path: Option<PathBuf>,
+    disk: Option<DiskStamp>,
     source: Source,
     lines: LineIndexer,
     /// Built once indexing is done; `None` means read-only, still indexing.
@@ -146,6 +177,7 @@ impl Document {
         on_indexed: impl FnOnce() + Send + 'static,
     ) -> Self {
         Self {
+            disk: path.as_deref().and_then(DiskStamp::of),
             path,
             encoding: TextEncoding::detect(source.as_bytes()),
             line_ending: LineEnding::detect(source.as_bytes()),
@@ -193,6 +225,29 @@ impl Document {
 
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    /// Compares the file on disk with what was last read or written (one
+    /// `stat`). Always `Same` for unsaved documents and while saving.
+    pub fn disk_state(&self) -> DiskState {
+        let Some(path) = &self.path else {
+            return DiskState::Same;
+        };
+        if self.is_saving() {
+            return DiskState::Same;
+        }
+        match (DiskStamp::of(path), self.disk) {
+            (None, None) => DiskState::Same, // missing, and accepted as such
+            (None, Some(_)) => DiskState::Missing,
+            (now, known) if now != known => DiskState::Changed,
+            _ => DiskState::Same,
+        }
+    }
+
+    /// Takes the file on disk as it is now as the known state (the user
+    /// chose to keep this version), so it is not reported again.
+    pub fn accept_disk_state(&mut self) {
+        self.disk = self.path.as_deref().and_then(DiskStamp::of);
     }
 
     /// File name for tabs and the title bar.
@@ -457,6 +512,7 @@ impl Document {
     fn finish_save(&mut self, job: SaveJob, result: io::Result<()>) -> SaveOutcome {
         match result {
             Ok(()) => {
+                self.disk = DiskStamp::of(&job.path);
                 self.path = Some(job.path.clone());
                 self.history.mark_saved(job.state);
                 SaveOutcome::Saved(job.path)
@@ -801,6 +857,33 @@ mod tests {
         assert_eq!((c[1].start, c[1].old_end, c[1].new_end), (1, 5, 4));
         assert_eq!((c[1].old_end_pos, c[1].new_end_pos), ((2, 0), (1, 1)));
         assert!(doc.take_changes().is_empty());
+    }
+
+    #[test]
+    fn notices_changes_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.txt");
+        fs::write(&path, "one").unwrap();
+        let mut doc = wait(Document::open(&path).unwrap());
+        assert_eq!(doc.disk_state(), DiskState::Same);
+        // Our own save is not a change.
+        doc.replace(3..3, b"!");
+        doc.save().unwrap();
+        assert_eq!(doc.disk_state(), DiskState::Same);
+        // Another program replacing the file is (new inode, like most editors).
+        let tmp = dir.path().join("t");
+        fs::write(&tmp, "two").unwrap();
+        fs::rename(&tmp, &path).unwrap();
+        assert_eq!(doc.disk_state(), DiskState::Changed);
+        doc.accept_disk_state();
+        assert_eq!(doc.disk_state(), DiskState::Same);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(doc.disk_state(), DiskState::Missing);
+        doc.accept_disk_state();
+        assert_eq!(doc.disk_state(), DiskState::Same);
+        fs::write(&path, "back").unwrap();
+        assert_eq!(doc.disk_state(), DiskState::Changed);
+        assert_eq!(doc_from("x").disk_state(), DiskState::Same);
     }
 
     #[test]

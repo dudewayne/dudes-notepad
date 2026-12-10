@@ -15,6 +15,8 @@ use crate::editor::{self, EditorState};
 use crate::settings::{SessionFile, Settings};
 use dnp_syntax::{Lang, Syntax};
 
+mod disk;
+mod macros;
 mod search;
 use search::{Action, SearchPanel, SearchUi};
 
@@ -34,6 +36,8 @@ struct Tab {
     close_after_save: bool,
     lang: LangChoice,
     syntax: Option<Syntax>,
+    /// The file changed or vanished on disk; waiting for the user.
+    disk_notice: Option<dnp_core::DiskState>,
 }
 
 /// The language the user picked for a tab.
@@ -126,6 +130,8 @@ pub struct DnpApp {
     dialog: Option<mpsc::Receiver<DialogReply>>,
     settings: Settings,
     search: SearchUi,
+    macros: macros::Macros,
+    last_disk_check: std::time::Instant,
 }
 
 impl DnpApp {
@@ -147,6 +153,8 @@ impl DnpApp {
             dialog: None,
             settings,
             search: SearchUi::default(),
+            macros: macros::Macros::default(),
+            last_disk_check: std::time::Instant::now(),
         };
         app.push_tab(Document::new_empty());
 
@@ -196,6 +204,7 @@ impl DnpApp {
             close_after_save: false,
             lang: LangChoice::Auto,
             syntax: None,
+            disk_notice: None,
         });
         self.active = self.tabs.len() - 1;
     }
@@ -487,6 +496,12 @@ impl DnpApp {
         if pressed(KeyboardShortcut::new(Modifiers::NONE, Key::F3)) {
             self.search_action(Action::FindNext);
         }
+        if pressed(cmd_shift(Key::R)) {
+            self.toggle_recording();
+        }
+        if pressed(cmd_shift(Key::P)) {
+            self.play_macro(ui, Some(1));
+        }
         if pressed(cmd(Key::O)) {
             self.open_dialog();
         }
@@ -540,11 +555,15 @@ impl DnpApp {
                 }
                 ui.separator();
                 if item(ui, "Select All", "Ctrl+A") {
+                    tab.view.block = None;
                     tab.view.anchor = 0;
                     tab.view.cursor = tab.doc.len();
                 }
+                ui.checkbox(&mut self.settings.column_mode, "Column Selection Mode")
+                    .on_hover_text("Drag and Shift+arrows select columns (otherwise: Alt+drag, Alt+Shift+arrows)");
                 ui.label(RichText::new("Cut / Copy / Paste: Ctrl+X / C / V").weak());
                 ui.label(RichText::new("Duplicate line: Ctrl+D").weak());
+                ui.label(RichText::new("Column selection: Alt+drag, Alt+Shift+arrows").weak());
             });
             ui.menu_button("Search", |ui| {
                 if item(ui, "Find…", "Ctrl+F") {
@@ -565,6 +584,22 @@ impl DnpApp {
                 ui.separator();
                 if item(ui, "Go To…", "Ctrl+G") {
                     self.search.open_goto();
+                }
+            });
+            ui.menu_button("Macro", |ui| {
+                let label = if self.macros.is_recording() { "Stop Recording" } else { "Start Recording" };
+                if item(ui, label, "Ctrl+Shift+R") {
+                    self.toggle_recording();
+                }
+                let can_play = self.macros.has_macro() || self.macros.is_recording();
+                if ui.add_enabled(can_play, egui::Button::new("Playback").shortcut_text("Ctrl+Shift+P")).clicked() {
+                    self.play_macro(ui, Some(1));
+                }
+                if ui.add_enabled(can_play, egui::Button::new("Run a Macro Multiple Times…")).clicked() {
+                    if self.macros.is_recording() {
+                        self.toggle_recording();
+                    }
+                    self.open_run_dialog();
                 }
             });
             ui.menu_button("Language", |ui| {
@@ -669,6 +704,11 @@ impl DnpApp {
                 ),
             };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if self.macros.is_recording() {
+                    ui.label(RichText::new("● REC").color(Color32::from_rgb(230, 70, 70)))
+                        .on_hover_text("Recording a macro (Ctrl+Shift+R to stop)");
+                    ui.separator();
+                }
                 ui.label(if doc.is_editable() {
                     "INS"
                 } else {
@@ -693,12 +733,14 @@ impl DnpApp {
                     } else {
                         doc.line_of_offset(sel.end) - doc.line_of_offset(sel.start) + 1
                     };
+                    let sel_text = match view.block_size() {
+                        Some((lines, cols)) => format!("Sel {lines} × {cols} (column)"),
+                        None => format!("Sel {} | {}", human_size(sel.len()), sel_lines),
+                    };
                     ui.label(format!(
-                        "Ln {}, Col {}  Sel {} | {}",
+                        "Ln {}, Col {}  {sel_text}",
                         line + 1,
                         editor::display_column(doc, view.cursor),
-                        human_size(sel.len()),
-                        sel_lines
                     ));
                     ui.separator();
                     ui.label(format!("lines: {}", doc.line_count()));
@@ -770,6 +812,7 @@ impl eframe::App for DnpApp {
         self.poll_tabs();
         self.poll_dialog();
         self.poll_search();
+        self.check_disk(ui.ctx());
         let dropped: Vec<PathBuf> = ui.input(|i| {
             i.raw
                 .dropped_files
@@ -797,19 +840,23 @@ impl eframe::App for DnpApp {
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
+        self.disk_bar(ui);
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         self.results_panel(ui);
         let highlight = self.search.highlight();
         let repaint = self.repaint_fn();
         let tab = &mut self.tabs[self.active];
+        tab.view.column_mode = self.settings.column_mode;
         tab.refresh_syntax();
         if let Some(syntax) = &mut tab.syntax {
             syntax.update(&mut tab.doc, repaint);
         }
+        let mut recording = self.macros.recording.take();
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 let tab = &mut self.tabs[self.active];
+                tab.view.recorder = recording.take();
                 editor::show(
                     ui,
                     &mut tab.doc,
@@ -817,13 +864,16 @@ impl eframe::App for DnpApp {
                     highlight.as_ref(),
                     tab.syntax.as_mut(),
                 );
+                recording = tab.view.recorder.take();
             });
+        self.macros.recording = recording;
         if let Some(n) = self.tab().view.notice.take() {
             self.notify(n);
         }
         self.unsaved_prompt(ui);
         self.search_window(ui.ctx());
         self.goto_dialog(ui.ctx());
+        self.run_dialog(ui);
 
         let busy = self.tabs.iter().any(|t| t.doc.is_saving())
             || !self.tabs[self.active].doc.is_ready()

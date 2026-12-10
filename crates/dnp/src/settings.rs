@@ -14,6 +14,10 @@ pub struct Settings {
     /// Files open at the last exit, reopened on start.
     pub session: Vec<SessionFile>,
     pub session_active: usize,
+    /// Reload files changed on disk without asking, unless modified.
+    pub auto_reload: bool,
+    /// Plain drags and Shift+arrows select columns.
+    pub column_mode: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
