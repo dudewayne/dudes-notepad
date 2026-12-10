@@ -65,6 +65,14 @@ impl DnpApp {
                     .on_hover_text("Plain drags and Shift+arrows select columns");
 
                 ui.add_space(8.0);
+                ui.heading("Startup");
+                ui.checkbox(&mut s.allow_multiple_instances, "Allow more than one dnp window")
+                    .on_hover_text(
+                        "When off, opening a file while dnp runs adds it as a tab to the \
+                         running window. dnp --new-instance always opens a new window.",
+                    );
+
+                ui.add_space(8.0);
                 ui.heading("Files");
                 let mut keep = !s.ask_to_save_on_exit;
                 if ui

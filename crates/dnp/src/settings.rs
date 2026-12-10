@@ -36,6 +36,9 @@ pub struct Settings {
     /// Size of the editor text in percent (menus are not affected).
     pub zoom: u16,
     pub theme: ThemeChoice,
+    /// Every `dnp` start opens its own window instead of handing its files
+    /// to the running one.
+    pub allow_multiple_instances: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +63,7 @@ impl Default for Settings {
             ask_to_save_on_exit: false,
             zoom: ZOOM_DEFAULT,
             theme: ThemeChoice::System,
+            allow_multiple_instances: false,
         }
     }
 }

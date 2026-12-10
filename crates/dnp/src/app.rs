@@ -178,12 +178,18 @@ pub struct DnpApp {
     prefs_open: bool,
     /// Help → About is showing.
     about_open: bool,
+    /// Files handed over by dnp processes started later.
+    instance: Option<crate::instance::Listener>,
     /// The app icon for the About dialog, loaded when first shown.
     about_icon: Option<Option<egui::TextureHandle>>,
 }
 
 impl DnpApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, files: Vec<PathBuf>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        files: Vec<PathBuf>,
+        socket: Option<PathBuf>,
+    ) -> Self {
         let settings: Settings = cc
             .storage
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
@@ -210,6 +216,7 @@ impl DnpApp {
             prefs_open: false,
             about_open: false,
             about_icon: None,
+            instance: socket.and_then(|s| crate::instance::Listener::start(s, cc.egui_ctx.clone())),
         };
         app.macros = macros::Macros::from_saved(&app.settings.last_macro);
         app.apply_theme(&cc.egui_ctx);
@@ -1011,6 +1018,19 @@ impl eframe::App for DnpApp {
                 .map(|f| f.path().to_owned())
                 .collect()
         });
+        // A later `dnp FILE…` handed its files over: open them up front.
+        if let Some(l) = &self.instance {
+            l.set_accepting(!self.settings.allow_multiple_instances);
+        }
+        let handed = self.instance.as_ref().map(|l| l.take()).unwrap_or_default();
+        for files in handed {
+            for f in files {
+                self.open(f);
+            }
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
         let wayland = self.wayland_drops.as_ref().map(|d| d.take());
         for p in dropped.into_iter().chain(wayland.into_iter().flatten()) {
             self.open(p);
