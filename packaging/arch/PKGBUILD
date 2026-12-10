@@ -13,6 +13,8 @@ depends=('glibc' 'gcc-libs' 'wayland' 'libxkbcommon' 'libxkbcommon-x11'
          'libx11' 'libxcursor' 'libxi' 'fontconfig' 'libglvnd')
 optdepends=('vulkan-icd-loader: Vulkan rendering instead of OpenGL'
             'xdg-desktop-portal: file open and save dialogs')
+# The binary comes stripped: no separate -debug package.
+options=('!debug' '!strip')
 source=('dnp' 'dnp.desktop' 'dnp.svg' 'dnp.png' 'LICENSE' 'README.md')
 sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
