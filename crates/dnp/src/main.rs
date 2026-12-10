@@ -3,6 +3,7 @@
 mod app;
 mod appearance;
 mod backup;
+mod desktop;
 mod editor;
 mod instance;
 mod settings;

@@ -156,6 +156,9 @@ Mouse:
 - **Save All and Close All** (File menu and toolbar). Save All saves
   every modified file and asks for a name for each new one. Close All
   closes every tab, asking about unsaved ones. Cancel stops either one.
+- **Tabs** can be dragged into another order. Right-clicking a tab offers
+  Close, Close Others, Close to the Right, Copy Path and Open Containing
+  Folder (the file manager opens with the file selected, where it can).
 - **Background saving.** dnp saves from a snapshot, so you can keep typing
   while a large file is written. It writes a temporary file and renames it
   over the original.

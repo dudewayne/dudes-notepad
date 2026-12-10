@@ -18,6 +18,10 @@ All notable changes to dnp are listed here. The format follows
   Buttons grey out when they would do nothing. View → Toolbar hides it.
 - **File → Save All** saves every modified file, asking for a name for each
   new one. **File → Close All** closes every tab, asking about unsaved ones.
+- **Drag tabs** to put them in another order.
+- **Tab menu.** Right-clicking a tab offers Close, Close Others, Close to
+  the Right, Copy Path and Open Containing Folder. The folder opens in the
+  file manager with the file selected, where the file manager supports it.
 
 ### Changed
 

@@ -164,8 +164,9 @@ pub struct DnpApp {
     prompt: Option<TabId>,
     /// Working through unsaved tabs before quitting.
     exiting: bool,
-    /// File → Close All is working through the tabs.
-    closing_all: bool,
+    /// Tabs that Close All (or Close Others / to the Right) still has to
+    /// close; unsaved ones are asked about one by one.
+    to_close: Vec<TabId>,
     /// File → Save All is asking for names of new files, one by one.
     saving_all: bool,
     allow_close: bool,
@@ -211,7 +212,7 @@ impl DnpApp {
             title: String::new(),
             prompt: None,
             exiting: false,
-            closing_all: false,
+            to_close: Vec::new(),
             saving_all: false,
             allow_close: false,
             dialog: None,
@@ -586,7 +587,7 @@ impl DnpApp {
     /// Stops an exit, Close All or Save All (a save was cancelled or failed).
     fn cancel_closing(&mut self) {
         self.exiting = false;
-        self.closing_all = false;
+        self.to_close.clear();
         self.saving_all = false;
     }
 
@@ -604,7 +605,31 @@ impl DnpApp {
 
     /// Closes every tab, asking about unsaved ones one by one as on exit.
     fn close_all(&mut self) {
-        self.closing_all = true;
+        self.to_close = self.tabs.iter().map(|t| t.id).collect();
+    }
+
+    /// Closes every tab but tab `keep`.
+    fn close_others(&mut self, keep: usize) {
+        let keep = self.tabs[keep].id;
+        self.to_close = self
+            .tabs
+            .iter()
+            .map(|t| t.id)
+            .filter(|&id| id != keep)
+            .collect();
+    }
+
+    /// Closes the tabs to the right of tab `i`.
+    fn close_to_the_right(&mut self, i: usize) {
+        self.to_close = self.tabs[i + 1..].iter().map(|t| t.id).collect();
+    }
+
+    /// Moves tab `from` to position `to`; the active tab stays active.
+    fn move_tab(&mut self, from: usize, to: usize) {
+        let active = self.tabs[self.active].id;
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.active = self.index_of(active).unwrap_or(0);
     }
 
     /// Moves Save All and Close All on, a step per frame, while no dialog
@@ -627,22 +652,28 @@ impl DnpApp {
             }
             return;
         }
-        if !self.closing_all || self.tabs.iter().any(|t| t.doc.is_saving()) {
+        // Tabs closed meanwhile (a Don't Save answer) drop out of the list.
+        let ids: Vec<TabId> = self.tabs.iter().map(|t| t.id).collect();
+        self.to_close.retain(|id| ids.contains(id));
+        let listed = |t: &Tab| self.to_close.contains(&t.id);
+        if self.to_close.is_empty() || self.tabs.iter().any(|t| listed(t) && t.doc.is_saving()) {
             return;
         }
-        match self.tabs.iter().position(|t| t.doc.is_modified()) {
+        match self
+            .tabs
+            .iter()
+            .position(|t| listed(t) && t.doc.is_modified())
+        {
             Some(i) => {
                 self.active = i;
                 self.prompt = Some(self.tabs[i].id);
             }
             None => {
-                for i in 0..self.tabs.len() {
-                    self.forget_backup(i);
+                for id in std::mem::take(&mut self.to_close) {
+                    if let Some(i) = self.index_of(id) {
+                        self.close(i);
+                    }
                 }
-                self.tabs.clear();
-                self.active = 0;
-                self.push_tab(Document::new_empty());
-                self.closing_all = false;
             }
         }
     }
@@ -994,6 +1025,8 @@ impl DnpApp {
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let mut close = None;
         let mut select = None;
+        let mut command = None;
+        let mut moved = None;
         // Registered before the tabs, so it only gets clicks on empty
         // space: a double-click there opens a new tab, as in Notepad++.
         let background = ui.interact(
@@ -1001,34 +1034,113 @@ impl DnpApp {
             ui.scope_id().with("tab-bar-background"),
             egui::Sense::click(),
         );
-        egui::ScrollArea::horizontal().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for (i, tab) in self.tabs.iter().enumerate() {
-                    let r = ui.selectable_label(i == self.active, tab.label());
-                    let r = match tab.doc.path() {
-                        Some(p) => r.on_hover_text(p.display().to_string()),
-                        None => r,
-                    };
-                    if r.clicked() {
-                        select = Some(i);
+        egui::ScrollArea::horizontal()
+            // Dragging moves tabs, never the bar (on touch screens too).
+            .scroll_source(egui::scroll_area::ScrollSource {
+                drag: egui::scroll_area::DragScroll::Never,
+                ..egui::scroll_area::ScrollSource::ALL
+            })
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    // Each tab's area (label and close button), for dropping.
+                    let mut spots = Vec::with_capacity(self.tabs.len());
+                    let mut dragging = None;
+                    let last = self.tabs.len() - 1;
+                    for (i, tab) in self.tabs.iter().enumerate() {
+                        let r = ui
+                            .selectable_label(i == self.active, tab.label())
+                            .interact(egui::Sense::drag());
+                        let x = ui.small_button("×").on_hover_text("Close");
+                        spots.push(r.rect.union(x.rect));
+                        if r.dragged() || r.drag_stopped() {
+                            dragging = Some((i, r.drag_stopped()));
+                        }
+                        r.context_menu(|ui| {
+                            let path = tab.doc.path().is_some();
+                            let mut entry = |ui: &mut egui::Ui, label, cmd, on: bool| {
+                                if ui.add_enabled(on, egui::Button::new(label)).clicked() {
+                                    command = Some((cmd, i));
+                                }
+                            };
+                            entry(ui, "Close", TabCommand::Close, true);
+                            entry(ui, "Close Others", TabCommand::CloseOthers, last > 0);
+                            entry(ui, "Close to the Right", TabCommand::CloseRight, i < last);
+                            ui.separator();
+                            entry(ui, "Copy Path", TabCommand::CopyPath, path);
+                            entry(ui, "Open Containing Folder", TabCommand::OpenFolder, path);
+                        });
+                        let r = match tab.doc.path() {
+                            Some(p) => r.on_hover_text(p.display().to_string()),
+                            None => r,
+                        };
+                        if r.clicked() {
+                            select = Some(i);
+                        }
+                        if r.middle_clicked() || x.clicked() {
+                            close = Some(i);
+                        }
+                        ui.separator();
                     }
-                    if r.middle_clicked() || ui.small_button("×").on_hover_text("Close").clicked()
+                    // Dragging a tab: a marker where it would land, and the
+                    // move when it is dropped.
+                    if let Some((from, dropped)) = dragging
+                        && let Some(p) = ui.ctx().pointer_latest_pos()
                     {
-                        close = Some(i);
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        let slot = drop_slot(&spots, p.x);
+                        if slot != from && slot != from + 1 {
+                            let x = match spots.get(slot) {
+                                Some(r) => r.left() - 4.0,
+                                None => spots[last].right() + 4.0,
+                            };
+                            let y = spots[from].y_range();
+                            ui.painter().vline(
+                                x,
+                                y,
+                                egui::Stroke::new(2.0, ui.visuals().selection.bg_fill),
+                            );
+                            if dropped {
+                                moved = Some((from, if slot > from { slot - 1 } else { slot }));
+                            }
+                        }
                     }
-                    ui.separator();
-                }
+                });
             });
-        });
         if let Some(i) = select {
             self.active = i;
             self.tab().view.focus();
         }
+        if let Some((from, to)) = moved {
+            self.move_tab(from, to);
+        }
         if let Some(i) = close {
             self.request_close(i);
         }
+        if let Some((cmd, i)) = command {
+            self.run_tab_command(ui, cmd, i);
+        }
         if background.double_clicked() {
             self.push_tab(Document::new_empty());
+        }
+    }
+
+    fn run_tab_command(&mut self, ui: &egui::Ui, cmd: TabCommand, i: usize) {
+        let path = self.tabs[i].doc.path().map(ToOwned::to_owned);
+        match cmd {
+            TabCommand::Close => self.request_close(i),
+            TabCommand::CloseOthers => self.close_others(i),
+            TabCommand::CloseRight => self.close_to_the_right(i),
+            TabCommand::CopyPath => {
+                if let Some(p) = path {
+                    ui.ctx().copy_text(p.display().to_string());
+                    self.notify("Path copied");
+                }
+            }
+            TabCommand::OpenFolder => {
+                if let Some(p) = path {
+                    crate::desktop::show_in_folder(&p);
+                }
+            }
         }
     }
 
@@ -1380,6 +1492,20 @@ mod tests {
     use super::lowest_unused;
 
     #[test]
+    fn dropped_tabs_land_between_the_tabs_around_the_pointer() {
+        use eframe::egui::{Rect, pos2};
+        // Three tabs, 0..100, 110..200, 210..300.
+        let spots = [(0.0, 100.0), (110.0, 200.0), (210.0, 300.0)]
+            .map(|(a, b)| Rect::from_min_max(pos2(a, 0.0), pos2(b, 20.0)));
+        assert_eq!(super::drop_slot(&spots, -5.0), 0);
+        assert_eq!(super::drop_slot(&spots, 40.0), 0);
+        assert_eq!(super::drop_slot(&spots, 60.0), 1);
+        assert_eq!(super::drop_slot(&spots, 160.0), 2);
+        assert_eq!(super::drop_slot(&spots, 290.0), 3);
+        assert_eq!(super::drop_slot(&spots, 900.0), 3);
+    }
+
+    #[test]
     fn new_files_take_the_lowest_free_number() {
         assert_eq!(lowest_unused(&[]), 1);
         assert_eq!(lowest_unused(&[1, 2, 3]), 4);
@@ -1387,4 +1513,20 @@ mod tests {
         assert_eq!(lowest_unused(&[1, 3]), 2);
         assert_eq!(lowest_unused(&[3, 2]), 1);
     }
+}
+
+/// The right-click menu of a tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabCommand {
+    Close,
+    CloseOthers,
+    CloseRight,
+    CopyPath,
+    OpenFolder,
+}
+
+/// Where a tab dropped at `x` goes: the number of tabs whose middle is
+/// left of `x` (0 = first, `spots.len()` = last).
+fn drop_slot(spots: &[egui::Rect], x: f32) -> usize {
+    spots.iter().filter(|r| r.center().x < x).count()
 }
