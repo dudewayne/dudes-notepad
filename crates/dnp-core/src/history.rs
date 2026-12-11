@@ -53,6 +53,12 @@ impl History {
         self.state() != self.saved
     }
 
+    /// No state is on disk (text that never came from a file): modified
+    /// until saved. Edit ids count up from 1 and never reach `MAX`.
+    pub fn mark_unsaved(&mut self) {
+        self.saved = StateId::MAX;
+    }
+
     /// Records that `state` is what is on disk now.
     pub fn mark_saved(&mut self, state: StateId) {
         self.saved = state;

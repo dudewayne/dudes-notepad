@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use dnp_core::{Document, SaveOutcome};
+use dnp_core::{Document, SaveOutcome, Source};
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 
 use crate::editor::{self, EditorState};
@@ -168,6 +168,9 @@ pub struct DnpApp {
     /// Tabs that Close All (or Close Others / to the Right) still has to
     /// close; unsaved ones are asked about one by one.
     to_close: Vec<TabId>,
+    /// `dnp --no-session`: the last session is neither reopened nor
+    /// replaced, and unsaved text is not kept (exit asks instead).
+    no_session: bool,
     /// The look applied (see `apply_theme`).
     shade: crate::appearance::Shade,
     /// The tab bar's scroll position as last shown.
@@ -206,7 +209,8 @@ pub struct DnpApp {
 impl DnpApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        files: Vec<PathBuf>,
+        open: crate::cli::OpenRequest,
+        no_session: bool,
         socket: Option<PathBuf>,
     ) -> Self {
         let settings: Settings = cc
@@ -223,6 +227,7 @@ impl DnpApp {
             prompt: None,
             exiting: false,
             to_close: Vec::new(),
+            no_session,
             // Not a real shade yet: `apply_theme` sets the visuals first time.
             shade: crate::appearance::Shade::Light,
             tab_scroll: TabScroll::default(),
@@ -252,7 +257,12 @@ impl DnpApp {
         app.push_tab(Document::new_empty());
 
         // Reopen the last session, then the files from the command line.
-        let session = std::mem::take(&mut app.settings.session);
+        // With --no-session the saved session stays as it is, for next time.
+        let session = if no_session {
+            Vec::new()
+        } else {
+            std::mem::take(&mut app.settings.session)
+        };
         let mut session_active = None;
         for (i, f) in session.iter().enumerate() {
             // A tab with unsaved text comes back from its backup.
@@ -271,14 +281,55 @@ impl DnpApp {
                 session_active = Some(app.active);
             }
         }
-        app.restore_orphans();
+        if !no_session {
+            app.restore_orphans();
+        }
         if let Some(a) = session_active {
             app.active = a;
         }
-        for f in files {
-            app.open(f);
-        }
+        app.open_request(open);
         app
+    }
+
+    /// Opens what the command line asked for (here or in a later `dnp`):
+    /// files, standard input, and where to put the cursor in them.
+    fn open_request(&mut self, req: crate::cli::OpenRequest) {
+        let lang = req.lang.as_deref().map(|n| {
+            if crate::cli::is_plain(n) {
+                LangChoice::Plain
+            } else {
+                dnp_syntax::lookup(n).map_or(LangChoice::Auto, LangChoice::Fixed)
+            }
+        });
+        let mut opened = Vec::new();
+        for f in req.files {
+            if self.open(f) {
+                opened.push(self.tab().id);
+            }
+        }
+        if let Some(text) = req.stdin {
+            let mut doc = Document::from_source(None, Source::from_bytes(text), self.repaint_fn());
+            // It exists nowhere on disk: keep it or ask about it on exit.
+            doc.mark_unsaved();
+            self.drop_blank_tab();
+            self.push_tab(doc);
+            opened.push(self.tab().id);
+        }
+        // A column alone means that column of the first line.
+        let goto = req
+            .line
+            .or(req.column.map(|_| 1))
+            .map(|l| (l, req.column.unwrap_or(1)));
+        for id in opened {
+            let Some(i) = self.index_of(id) else { continue };
+            let tab = &mut self.tabs[i];
+            if let Some(l) = lang {
+                tab.lang = l;
+            }
+            if let Some((line, column)) = goto {
+                tab.view.go_to(line, column);
+            }
+        }
     }
 
     /// Switches egui between light and dark as the setting (or the
@@ -736,6 +787,9 @@ impl DnpApp {
     }
 
     fn record_session(&mut self) {
+        if self.no_session {
+            return;
+        }
         let in_session = |t: &&Tab| t.doc.path().is_some() || t.backup.is_some();
         self.settings.session = self
             .tabs
@@ -1442,10 +1496,8 @@ impl eframe::App for DnpApp {
             l.set_accepting(!self.settings.allow_multiple_instances);
         }
         let handed = self.instance.as_ref().map(|l| l.take()).unwrap_or_default();
-        for files in handed {
-            for f in files {
-                self.open(f);
-            }
+        for req in handed {
+            self.open_request(req);
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);

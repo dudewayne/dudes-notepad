@@ -417,6 +417,20 @@ pub fn by_name(name: &str) -> Option<&'static Lang> {
     LANGS.iter().find(|l| l.name == name)
 }
 
+/// A language by name or file extension, ignoring case: `rust`, `rs`,
+/// `C++`, `cpp`, `.py` (for `dnp --lang`).
+pub fn lookup(name: &str) -> Option<&'static Lang> {
+    let n = name.trim().trim_start_matches('.').to_ascii_lowercase();
+    LANGS
+        .iter()
+        .find(|l| l.name.eq_ignore_ascii_case(&n) || l.extensions.contains(&n.as_str()))
+}
+
+/// The names of all languages, for `dnp --help`.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    LANGS.iter().map(|l| l.name)
+}
+
 /// The language an injection asks for: a name from a query, or the info
 /// string of a Markdown code block (```` ```py ````).
 fn by_injection_name(name: &str) -> Option<&'static Lang> {
@@ -1200,6 +1214,18 @@ mod tests {
             by_name("JavaScript")
         );
         assert_eq!(detect(None, b"plain"), None);
+    }
+
+    #[test]
+    fn languages_are_found_by_name_or_extension() {
+        let name = |s: &str| lookup(s).map(|l| l.name);
+        assert_eq!(name("rust"), Some("Rust"));
+        assert_eq!(name("RS"), Some("Rust"));
+        assert_eq!(name(".py"), Some("Python"));
+        assert_eq!(name("c++"), Some("C++"));
+        assert_eq!(name("cpp"), Some("C++"));
+        assert_eq!(name("Markdown"), Some("Markdown"));
+        assert_eq!(name("cobol"), None);
     }
 
     #[test]

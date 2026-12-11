@@ -391,6 +391,13 @@ impl Document {
     }
 
     /// Unsaved edits, or a different encoding chosen for the next save.
+    /// Marks the text as existing nowhere on disk (read from standard
+    /// input): it counts as modified, so it is kept or asked about on exit,
+    /// until it is saved.
+    pub fn mark_unsaved(&mut self) {
+        self.history.mark_unsaved();
+    }
+
     pub fn is_modified(&self) -> bool {
         self.history.is_modified() || self.encoding != self.file_encoding
     }
@@ -902,6 +909,26 @@ mod tests {
         assert_eq!(hits, [4, 12, 34]);
         let re = crate::search::word_regex("über".as_bytes()).unwrap();
         assert_eq!(re.find_iter(&text).count(), 1);
+    }
+
+    #[test]
+    fn text_marked_unsaved_counts_as_modified_until_saved() {
+        let mut doc = doc_from("piped text");
+        assert!(!doc.is_modified());
+        doc.mark_unsaved();
+        assert!(doc.is_modified());
+        // An edit and its undo do not make it look saved either.
+        doc.replace(0..0, b"x");
+        doc.undo();
+        assert!(doc.is_modified());
+        let path = std::env::temp_dir().join(format!("dnp-unsaved-{}.txt", std::process::id()));
+        doc.save_as(&path).unwrap();
+        while doc.is_saving() {
+            doc.poll();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(!doc.is_modified());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

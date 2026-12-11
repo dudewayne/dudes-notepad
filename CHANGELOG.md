@@ -6,6 +6,16 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Command line options:** `--line`/`-n` and `--column`/`-c` put the
+  cursor on a line and column, `--lang`/`-l` sets the language, `-` reads
+  standard input into a new tab, `--no-session` starts without the last
+  session (and leaves it as it is), and `--help` and `--version`. The
+  Notepad++ spellings `-n42`, `-c5`, `-lpython`, `-multiInst` and
+  `-nosession` work too. Line, column, language and piped text also reach
+  an already running dnp window.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

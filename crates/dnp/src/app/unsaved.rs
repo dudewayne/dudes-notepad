@@ -37,7 +37,7 @@ impl DnpApp {
     }
 
     fn keeps_unsaved(&self) -> bool {
-        self.backups.is_some() && !self.settings.ask_to_save_on_exit
+        self.backups.is_some() && !self.settings.ask_to_save_on_exit && !self.no_session
     }
 
     /// Whether tab `t` should have an up-to-date backup.

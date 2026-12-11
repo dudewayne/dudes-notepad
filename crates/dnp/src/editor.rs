@@ -54,6 +54,9 @@ pub struct EditorState {
     content_w: f32,
     /// Scroll position to apply once the document is indexed (session restore).
     pending_top: Option<usize>,
+    /// A 1-based (line, column) to put the cursor on once the document is
+    /// indexed (`dnp --line`).
+    pending_goto: Option<(usize, usize)>,
     want_focus: bool,
     /// Message for the status bar (e.g. why an edit was refused).
     pub notice: Option<String>,
@@ -119,6 +122,7 @@ impl Default for EditorState {
             hthumb_grab: None,
             content_w: 0.0,
             pending_top: None,
+            pending_goto: None,
             want_focus: true,
             notice: None,
             reveal: false,
@@ -161,6 +165,12 @@ impl EditorState {
         self.cursor = cursor;
         self.anchor = cursor;
         self.pending_top = Some(top_line);
+    }
+
+    /// Puts the cursor on 1-based `line` and `column` (a character count;
+    /// a tab is one) as soon as the document is indexed.
+    pub fn go_to(&mut self, line: usize, column: usize) {
+        self.pending_goto = Some((line.max(1), column.max(1)));
     }
 
     /// Selects `range` (cursor at its end) and scrolls it into view.
@@ -717,6 +727,21 @@ fn kind_color(kind: Kind, shade: Shade) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
+/// Byte offset of 1-based `line` and `column` (in characters), clamped to
+/// the document's last line and to the end of the line.
+fn offset_of(doc: &Document, line: usize, column: usize) -> usize {
+    let line = (line - 1).min(doc.line_count().saturating_sub(1));
+    let Some(r) = doc.line_content(line) else {
+        return doc.len();
+    };
+    // A character is at most 4 bytes: read no more of the line than needed.
+    let end = r.end.min(r.start + column.saturating_mul(4));
+    let bytes = doc.slice(r.start..end);
+    dnp_core::text::decode(&bytes)
+        .nth(column - 1)
+        .map_or(r.end, |(o, _)| r.start + o)
+}
+
 /// Display column (1-based, tabs expanded) of `pos`, for the status bar.
 pub fn display_column(doc: &Document, pos: usize) -> usize {
     let Some(line) = doc.line_content(doc.line_of_offset(pos)) else {
@@ -795,6 +820,13 @@ pub fn show(
     {
         st.set_top((top, 0));
         st.pending_top = None;
+    }
+    if let Some((line, column)) = st.pending_goto
+        && doc.is_ready()
+    {
+        st.pending_goto = None;
+        let pos = offset_of(doc, line, column);
+        st.select(pos..pos);
     }
     let rows = ((text_rect.height() / m.row_h).floor() as usize).max(1);
     st.rows = rows;

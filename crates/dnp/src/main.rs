@@ -3,13 +3,12 @@
 mod app;
 mod appearance;
 mod backup;
+mod cli;
 mod desktop;
 mod editor;
 mod instance;
 mod settings;
 mod wayland_dnd;
-
-use std::path::PathBuf;
 
 /// Shown in the title bar and the About dialog.
 pub const APP_TITLE: &str = "dnp - Dude's Notepad";
@@ -17,26 +16,42 @@ pub const APP_TITLE: &str = "dnp - Dude's Notepad";
 fn main() -> anyhow::Result<()> {
     env_logger::init();
 
-    let mut new_instance = false;
-    let mut files: Vec<PathBuf> = Vec::new();
-    let mut options_done = false;
-    for arg in std::env::args_os().skip(1) {
-        match arg.to_str() {
-            Some("--new-instance") if !options_done => new_instance = true,
-            Some("--") if !options_done => options_done = true,
-            _ => files.push(PathBuf::from(arg)),
+    let args = match cli::parse(std::env::args_os().skip(1)) {
+        Ok(cli::Command::Run(args)) => args,
+        Ok(cli::Command::Help) => {
+            print!("{}", cli::help());
+            return Ok(());
         }
+        Ok(cli::Command::Version) => {
+            println!("dnp {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Err(e) => {
+            eprintln!("dnp: {e}\nTry 'dnp --help' for more information.");
+            std::process::exit(2);
+        }
+    };
+    let mut open = args.open;
+    if args.read_stdin {
+        use std::io::Read;
+        let mut text = Vec::new();
+        if let Err(e) = std::io::stdin().read_to_end(&mut text) {
+            eprintln!("dnp: cannot read standard input: {e}");
+            std::process::exit(1);
+        }
+        open.stdin = Some(text);
     }
 
     // A running dnp on this display opens the files instead, unless its
     // settings allow more than one window (then it declines).
     let socket = instance::socket_path();
-    if !new_instance
+    if !args.new_instance
         && let Some(socket) = &socket
-        && instance::hand_over(socket, &files)
+        && instance::hand_over(socket, &open)
     {
         return Ok(());
     }
+    let no_session = args.no_session;
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
@@ -53,7 +68,7 @@ fn main() -> anyhow::Result<()> {
     eframe::run_native(
         "dnp",
         options,
-        Box::new(move |cc| Ok(Box::new(app::DnpApp::new(cc, files, socket)))),
+        Box::new(move |cc| Ok(Box::new(app::DnpApp::new(cc, open, no_session, socket)))),
     )
     .map_err(|e| anyhow::anyhow!("failed to start dnp: {e}"))
 }

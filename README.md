@@ -76,13 +76,31 @@ scripts/install.sh
 ## Using dnp
 
 ```text
-dnp [--new-instance] [--] [FILE…]
+dnp [OPTIONS] [FILE…]
 ```
 
-- `dnp FILE…` opens the files. If dnp is already running on the same
-  display, the files open as tabs in that window, which comes to the front.
-- `--new-instance` always opens a new window.
-- `--` ends the options, for file names that start with `-`.
+`dnp FILE…` opens the files. If dnp is already running on the same display,
+the files open as tabs in that window, which comes to the front.
+
+| Option | |
+|---|---|
+| `-n N`, `--line N` | Put the cursor on line N (also `-nN`, as in Notepad++) |
+| `-c N`, `--column N` | … and on column N of that line (also `-cN`) |
+| `-l NAME`, `--lang NAME` | Highlight the files as NAME: a language or file extension (`rust`, `rs`, `py`, `c++`), or `plain` |
+| `-` | Read standard input into a new tab |
+| `--new-instance` | Open a separate window, not the running one |
+| `--no-session` | Start without the last session and leave it as it is; unsaved changes are asked about on exit |
+| `-h`, `--help` | Show the options and the language names |
+| `-V`, `--version` | Show the version |
+| `--` | End the options, for file names that start with `-` |
+
+`--line`, `--column`, `--lang` and `-` also work when the files go to a
+running window. Text from standard input is a new unsaved tab:
+
+```sh
+dnp -n120 -c8 src/main.rs
+journalctl -b | dnp -
+```
 
 Files are editable once line indexing finishes. For a very large file the
 status bar shows the progress.
