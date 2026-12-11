@@ -21,6 +21,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use dnp_core::job::{Job, JobStatus};
+pub use dnp_core::lines::Comment;
 use dnp_core::piece_table::Snapshot;
 use dnp_core::{Document, TextChange};
 use tree_sitter::{
@@ -161,6 +162,21 @@ struct Injections {
 }
 
 impl Lang {
+    /// How the language writes a comment (for Toggle Comment); `None` if it
+    /// has none (JSON).
+    pub fn comment(&self) -> Option<Comment> {
+        let (start, end) = match self.name {
+            "Bash" | "Python" | "TOML" | "YAML" => ("#", ""),
+            "C" | "C++" | "Go" | "Java" | "JavaScript" | "Rust" | "TypeScript" | "TSX" => {
+                ("//", "")
+            }
+            "CSS" => ("/*", "*/"),
+            "HTML" | "XML" | "Markdown" => ("<!--", "-->"),
+            _ => return None,
+        };
+        Some(Comment { start, end })
+    }
+
     /// Larger documents in this language are not highlighted.
     pub fn max_size(&self) -> usize {
         self.max_size
@@ -1214,6 +1230,15 @@ mod tests {
             by_name("JavaScript")
         );
         assert_eq!(detect(None, b"plain"), None);
+    }
+
+    #[test]
+    fn every_language_but_json_has_a_comment_syntax() {
+        for l in &LANGS {
+            assert_eq!(l.comment().is_none(), l.name == "JSON", "{}", l.name);
+        }
+        assert_eq!(by_name("Rust").unwrap().comment().unwrap().start, "//");
+        assert_eq!(by_name("CSS").unwrap().comment().unwrap().end, "*/");
     }
 
     #[test]

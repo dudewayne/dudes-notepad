@@ -117,6 +117,9 @@ status bar shows the progress.
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut / copy / paste |
 | Ctrl+A | Select all |
 | Ctrl+D | Duplicate line |
+| Ctrl+Shift+Up / Ctrl+Shift+Down | Move line(s) up / down |
+| Ctrl+Shift+L | Delete line(s) |
+| Ctrl+Q | Toggle comment |
 | Ctrl+F / Ctrl+H / Ctrl+Shift+F | Find / replace / find in files |
 | F3 / Shift+F3 | Find next / previous |
 | Ctrl+G | Go to line |
@@ -176,6 +179,21 @@ Mouse:
   - A copied block pastes back as columns; short lines are padded.
   - If your desktop uses Alt+drag to move windows, turn on Edit → Column
     Selection Mode instead.
+- **Line commands** (Edit menu) work on the cursor's line or on every line
+  the selection touches, each as one undo step:
+  - **Move Line Up / Down** (Ctrl+Shift+Up / Down) and **Delete Line**
+    (Ctrl+Shift+L). Ctrl+D duplicates the line.
+  - **Toggle Comment** (Ctrl+Q) uses the file's language: `//` for C, C++,
+    Go, Java, JavaScript, TypeScript and Rust; `#` for Bash, Python, TOML
+    and YAML; `/* */` for CSS and `<!-- -->` for HTML, XML and Markdown,
+    around each line. If every line is already commented, the markers come
+    off; otherwise they go on, lined up at the smallest indent. Blank lines
+    are left alone. Plain text and JSON have no comments.
+  - **Sort Lines Ascending / Descending** sorts the selected lines, or the
+    whole file when nothing spans lines. The order is by character code,
+    so it is case-sensitive (`Zebra` before `apple`).
+  - **Trim Trailing Spaces** removes spaces and tabs at the ends of the
+    selected lines, or of the whole file when nothing is selected.
 - **Macros** record typing, editing keys and clipboard actions, but not
   mouse clicks or searches. Macro → Run a Macro Multiple Times runs one N
   times or to the end of the file. The last macro is kept across restarts.
@@ -336,7 +354,9 @@ What dnp does not do, or does only up to a size:
 - Files that are not UTF-8 (UTF-16, Windows-1252, Shift_JIS…) are decoded
   into memory when opened, so they don't get the huge-file treatment: a
   2 GB UTF-16 file needs several GB of memory.
-- A selection over 256 MiB can't be copied or cut.
+- A selection over 256 MiB can't be copied or cut, and a line command
+  (sort, trim, comment, move) works on at most 256 MiB of lines at a time.
+  Deleting lines has no limit.
 - Brace matching looks up to 4 MiB each way from the cursor.
 
 **Syntax highlighting**

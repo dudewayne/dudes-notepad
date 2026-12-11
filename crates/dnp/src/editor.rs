@@ -11,6 +11,7 @@ use std::sync::Arc;
 use crate::appearance::Shade;
 use crate::settings::{ColorItem, ColorOverrides};
 use dnp_core::brackets::{Brace, brace_at};
+use dnp_core::lines::{self, Comment, LineOp, Outcome};
 use dnp_core::search::Regex;
 use dnp_core::{Document, StateId};
 use dnp_syntax::{Kind, Span, Syntax};
@@ -77,6 +78,11 @@ pub struct EditorState {
     pub show_whitespace: bool,
     /// Show line endings as CR / LF marks (set by the app).
     pub show_eol: bool,
+    /// How the file's language writes comments, for Ctrl+Q (set by the
+    /// app); `None` for plain text and JSON.
+    pub comment: Option<Comment>,
+    /// A line command from the menu, applied next frame.
+    pending_lines: Option<LineOp>,
     /// Wrap width used last frame (for macro playback), if wrapping.
     wrap_width: Option<f32>,
     /// Colours chosen in Preferences for the current theme (set by the app).
@@ -132,6 +138,8 @@ impl Default for EditorState {
             mark: None,
             show_whitespace: false,
             show_eol: false,
+            comment: None,
+            pending_lines: None,
             wrap_width: None,
             colors: ColorOverrides::new(),
             shade: Shade::default(),
@@ -180,6 +188,12 @@ impl EditorState {
         self.cursor = range.end;
         self.desired_x = None;
         self.reveal = true;
+    }
+
+    /// Applies a line command next frame (for the menu).
+    pub fn queue_line_command(&mut self, op: LineOp) {
+        self.pending_lines = Some(op);
+        self.want_focus = true;
     }
 
     /// Handles `ev` next frame as if typed (for the toolbar).
@@ -867,6 +881,10 @@ pub fn show(
     let paste_due = st.paste_requested.filter(|&p| pass <= p + 3).is_some();
     if !paste_due {
         st.paste_requested = None;
+    }
+    if let Some(op) = st.pending_lines.take() {
+        line_command(doc, st, op);
+        follow_cursor = true;
     }
     let queued = std::mem::take(&mut st.queued);
     if focused || paste_due || !queued.is_empty() {
@@ -1561,6 +1579,22 @@ fn handle_event(
     ev: &Event,
     rows: usize,
 ) -> bool {
+    if let Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = ev
+        && let Some(op) = line_key(st, *key, *modifiers)
+    {
+        return match op {
+            Some(op) => {
+                line_command(doc, st, op);
+                true
+            }
+            None => false,
+        };
+    }
     if let Some(handled) = column::handle_event(ui, doc, st, ev) {
         return handled;
     }
@@ -1804,6 +1838,49 @@ fn refuse(doc: &Document, st: &mut EditorState) {
     } else {
         "Read-only until line indexing finishes".to_owned()
     });
+}
+
+/// The line command a key runs: `Some(None)` for a key that is taken but
+/// does nothing (Ctrl+Q in a language without comments).
+fn line_key(st: &mut EditorState, key: Key, mods: Modifiers) -> Option<Option<LineOp>> {
+    if !mods.command || mods.alt {
+        return None;
+    }
+    Some(Some(match (key, mods.shift) {
+        (Key::ArrowUp, true) => LineOp::MoveUp,
+        (Key::ArrowDown, true) => LineOp::MoveDown,
+        (Key::L, true) => LineOp::Delete,
+        (Key::Q, false) => match st.comment {
+            Some(c) => LineOp::ToggleComment(c),
+            None => {
+                st.notice = Some(
+                    "No comment syntax for this language (pick one in the Language menu)".into(),
+                );
+                return Some(None);
+            }
+        },
+        _ => return None,
+    }))
+}
+
+/// Runs a line command on the selected lines (or the cursor's line).
+pub fn line_command(doc: &mut Document, st: &mut EditorState, op: LineOp) {
+    match lines::apply(doc, st.anchor, st.cursor, op) {
+        Outcome::Done { anchor, cursor } => {
+            st.block = None;
+            st.anchor = anchor;
+            st.cursor = cursor;
+            st.desired_x = None;
+        }
+        Outcome::Unchanged => {}
+        Outcome::NotEditable => refuse(doc, st),
+        Outcome::TooLarge => {
+            st.notice = Some(format!(
+                "Too much text for a line command (limit {} MiB)",
+                lines::MAX_BYTES >> 20
+            ));
+        }
+    }
 }
 
 pub fn undo(doc: &mut Document, st: &mut EditorState) -> bool {

@@ -13,6 +13,7 @@ pub mod error;
 mod history;
 pub mod job;
 pub mod line_index;
+pub mod lines;
 pub mod mapguard;
 pub mod piece_table;
 pub mod search;

@@ -15,8 +15,17 @@ All notable changes to dnp are listed here. The format follows
   Notepad++ spellings `-n42`, `-c5`, `-lpython`, `-multiInst` and
   `-nosession` work too. Line, column, language and piped text also reach
   an already running dnp window.
+- **Line commands** in the Edit menu: Move Line Up / Down
+  (Ctrl+Shift+Up / Down), Delete Line (Ctrl+Shift+L), Toggle Comment
+  (Ctrl+Q) in the file's language, Sort Lines Ascending / Descending and
+  Trim Trailing Spaces. They work on every line the selection touches, each
+  as one undo step.
 
 ### Changed
+
+- **Ctrl+Q no longer quits dnp.** That was a default of the GUI toolkit;
+  Ctrl+Q now toggles comments, as in Notepad++. Quit with File → Exit or by
+  closing the window.
 
 - **Esc closes the Find and Preferences windows** when you are in them
   (just opened, or clicked into). After a click into the text, Esc is the

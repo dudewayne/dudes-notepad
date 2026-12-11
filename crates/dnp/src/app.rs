@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use dnp_core::lines::LineOp;
 use dnp_core::{Document, SaveOutcome, Source};
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 
@@ -262,6 +263,8 @@ impl DnpApp {
         app.apply_theme(&cc.egui_ctx);
         // Ctrl+Plus/Minus/0 zoom the editor text (below), not the whole UI.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        // egui quits on Ctrl+Q by default; here Ctrl+Q toggles comments.
+        cc.egui_ctx.options_mut(|o| o.quit_shortcuts.clear());
         app.push_tab(Document::new_empty());
 
         // Reopen the last session, then the files from the command line.
@@ -1016,6 +1019,30 @@ impl DnpApp {
                 }
                 ui.checkbox(&mut self.settings.column_mode, "Column Selection Mode")
                     .on_hover_text("Drag and Shift+arrows select columns (otherwise: Alt+drag, Alt+Shift+arrows)");
+                ui.separator();
+                let comment = tab.view.comment;
+                let mut line = |ui: &mut egui::Ui, label: &str, keys: &str, op: LineOp| {
+                    if item(ui, label, keys) {
+                        tab.view.queue_line_command(op);
+                    }
+                };
+                line(ui, "Move Line Up", "Ctrl+Shift+Up", LineOp::MoveUp);
+                line(ui, "Move Line Down", "Ctrl+Shift+Down", LineOp::MoveDown);
+                line(ui, "Delete Line", "Ctrl+Shift+L", LineOp::Delete);
+                match comment {
+                    Some(c) => line(ui, "Toggle Comment", "Ctrl+Q", LineOp::ToggleComment(c)),
+                    None => {
+                        ui.add_enabled(
+                            false,
+                            egui::Button::new("Toggle Comment").shortcut_text("Ctrl+Q"),
+                        )
+                        .on_disabled_hover_text("This language has no comment syntax");
+                    }
+                }
+                line(ui, "Sort Lines Ascending", "", LineOp::SortAscending);
+                line(ui, "Sort Lines Descending", "", LineOp::SortDescending);
+                line(ui, "Trim Trailing Spaces", "", LineOp::TrimTrailing);
+                ui.separator();
                 ui.label(RichText::new("Cut / Copy / Paste: Ctrl+X / C / V").weak());
                 ui.label(RichText::new("Duplicate line: Ctrl+D").weak());
                 ui.label(RichText::new("Column selection: Alt+drag, Alt+Shift+arrows").weak());
@@ -1596,6 +1623,7 @@ impl eframe::App for DnpApp {
         tab.view.word_wrap = self.settings.word_wrap;
         tab.view.show_whitespace = self.settings.show_whitespace;
         tab.view.show_eol = self.settings.show_eol;
+        tab.view.comment = tab.wanted_lang().and_then(Lang::comment);
         let shade = crate::appearance::Shade::of(self.settings.theme, ui.visuals().dark_mode);
         tab.view.shade = shade;
         let colors = self.settings.colors_of(shade);
