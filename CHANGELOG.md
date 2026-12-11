@@ -23,6 +23,10 @@ All notable changes to dnp are listed here. The format follows
 
 ### Changed
 
+- **Compact tabs.** Each tab is one button with a small close cross inside
+  it, and a thin line between tabs, instead of a label, a separate framed
+  × and a separator. A tab takes about a third less room, so more fit.
+
 - **Ctrl+Q no longer quits dnp.** That was a default of the GUI toolkit;
   Ctrl+Q now toggles comments, as in Notepad++. Quit with File → Exit or by
   closing the window.

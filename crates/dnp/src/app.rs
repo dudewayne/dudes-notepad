@@ -1268,18 +1268,16 @@ impl DnpApp {
                     }
                     area.show(ui, |ui| {
                         ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = TAB_GAP;
                             // Each tab's area (label and close button), for dropping.
                             let mut spots = Vec::with_capacity(self.tabs.len());
                             let mut dragging = None;
                             let last = self.tabs.len() - 1;
                             for (i, tab) in self.tabs.iter().enumerate() {
-                                let r = ui
-                                    .selectable_label(i == self.active, tab.label())
-                                    .interact(egui::Sense::drag());
-                                let x = ui.small_button("×").on_hover_text("Close");
-                                spots.push(r.rect.union(x.rect));
+                                let (r, x) = tab_button(ui, &tab.label(), i == self.active);
+                                spots.push(r.rect);
                                 if Some(tab.id) == reveal {
-                                    ui.scroll_to_rect(r.rect.union(x.rect), None);
+                                    ui.scroll_to_rect(r.rect, None);
                                 }
                                 if r.dragged() || r.drag_stopped() {
                                     dragging = Some((i, r.drag_stopped()));
@@ -1318,7 +1316,16 @@ impl DnpApp {
                                 if r.middle_clicked() || x.clicked() {
                                     close = Some(i);
                                 }
-                                ui.separator();
+                                // A thin divider, left out next to the active tab.
+                                if i < last && i != self.active && i + 1 != self.active {
+                                    let rect =
+                                        r.rect.shrink2(egui::vec2(0.0, r.rect.height() * 0.2));
+                                    ui.painter().vline(
+                                        rect.right() + TAB_GAP / 2.0,
+                                        rect.y_range(),
+                                        ui.visuals().widgets.noninteractive.bg_stroke,
+                                    );
+                                }
                             }
                             // Dragging a tab: a marker where it would land, and the
                             // move when it is dropped.
@@ -1821,4 +1828,68 @@ impl TabScroll {
 enum ToolWindow {
     Find,
     Prefs,
+}
+
+/// Room between two tabs (a divider sits in the middle).
+const TAB_GAP: f32 = 3.0;
+
+/// One tab: its name and a small close cross in one compact button. Returns
+/// the tab (click, drag, middle-click, right-click) and the cross.
+fn tab_button(ui: &mut egui::Ui, label: &str, active: bool) -> (egui::Response, egui::Response) {
+    const PAD: f32 = 6.0;
+    const CROSS: f32 = 14.0;
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let visuals = ui.visuals().clone();
+    let text_color = if active {
+        visuals.selection.stroke.color
+    } else {
+        visuals.text_color()
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, text_color);
+    let height = ui.spacing().interact_size.y;
+    let width = PAD + galley.size().x + 3.0 + CROSS + 2.0;
+    let (rect, r) =
+        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
+    let cross = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - 2.0 - CROSS / 2.0, rect.center().y),
+        egui::vec2(CROSS, CROSS),
+    );
+    // Registered after the tab, so it is on top of it.
+    let x = ui
+        .interact(cross, r.id.with("close"), egui::Sense::click())
+        .on_hover_text("Close");
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let radius = visuals.widgets.inactive.corner_radius;
+        if active {
+            painter.rect_filled(rect, radius, visuals.selection.bg_fill);
+        } else if r.hovered() || x.hovered() {
+            painter.rect_filled(rect, radius, visuals.widgets.hovered.weak_bg_fill);
+        }
+        let text_pos = egui::pos2(rect.left() + PAD, rect.center().y - galley.size().y / 2.0);
+        painter.galley(text_pos, galley, text_color);
+        // The cross: faint until the pointer is on it.
+        let color = if x.hovered() {
+            painter.circle_filled(cross.center(), CROSS / 2.0, visuals.widgets.hovered.bg_fill);
+            visuals.widgets.hovered.fg_stroke.color
+        } else if active {
+            text_color.gamma_multiply(0.8)
+        } else {
+            visuals.weak_text_color()
+        };
+        let arm = 3.0;
+        let c = cross.center();
+        let stroke = egui::Stroke::new(1.3, color);
+        painter.line_segment(
+            [c + egui::vec2(-arm, -arm), c + egui::vec2(arm, arm)],
+            stroke,
+        );
+        painter.line_segment(
+            [c + egui::vec2(-arm, arm), c + egui::vec2(arm, -arm)],
+            stroke,
+        );
+    }
+    (r, x)
 }
