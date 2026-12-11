@@ -113,4 +113,39 @@ mod tests {
         let text = note(&long, "x", "y");
         assert!(text.len() < MAX_MESSAGE + 200 && text.ends_with(" …"));
     }
+
+    /// A real panic, in a child process with its own data folder, leaves
+    /// a note that the next run reads.
+    #[test]
+    fn a_panic_leaves_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "crash::tests::panic_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("XDG_DATA_HOME", dir.path())
+            .env("DNP_PANIC_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "the child should have panicked");
+        let note = std::fs::read_to_string(dir.path().join("dnp").join(FILE)).unwrap();
+        let crash = parse(&note).unwrap();
+        assert!(crash.text.contains("on purpose: 42"), "{}", crash.text);
+        assert!(crash.text.contains("crash.rs"), "{}", crash.text);
+        assert!(crash.when.elapsed().unwrap() < Duration::from_secs(300));
+    }
+
+    #[test]
+    #[ignore = "run by a_panic_leaves_a_note in its own process"]
+    fn panic_child() {
+        if std::env::var_os("DNP_PANIC_CHILD").is_none() {
+            return;
+        }
+        install();
+        let n = 42;
+        panic!("on purpose: {n}");
+    }
 }
