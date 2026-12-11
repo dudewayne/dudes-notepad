@@ -24,6 +24,7 @@ mod encoding;
 mod macros;
 mod prefs;
 mod quick;
+mod report;
 mod search;
 mod toolbar;
 mod unsaved;
@@ -225,6 +226,10 @@ pub struct DnpApp {
     prefs_open: bool,
     /// Help → About is showing.
     about_open: bool,
+    /// Help → Report a Bug is showing.
+    report: Option<report::ReportForm>,
+    /// The graphics adapter and driver, for bug reports.
+    renderer: Option<String>,
     /// Files handed over by dnp processes started later.
     instance: Option<crate::instance::Listener>,
     /// The app icon for the About dialog, loaded when first shown.
@@ -282,6 +287,15 @@ impl DnpApp {
             system_theme: crate::appearance::SystemTheme::watch(cc.egui_ctx.clone()),
             prefs_open: false,
             about_open: false,
+            report: None,
+            renderer: cc.wgpu_render_state.as_ref().map(|s| {
+                let i = s.adapter.get_info();
+                format!(
+                    "{} ({:?}, {} {})",
+                    i.name, i.backend, i.driver, i.driver_info
+                )
+                .replace(" )", ")")
+            }),
             about_icon: None,
             instance: socket.and_then(|s| crate::instance::Listener::start(s, cc.egui_ctx.clone())),
         };
@@ -320,6 +334,11 @@ impl DnpApp {
         }
         if !no_session {
             app.restore_orphans();
+        }
+        if crate::crash::last().is_some() {
+            app.notify(tr!(
+                "dnp stopped because of an error last time. Help → Report a Bug can send it to the developer."
+            ));
         }
         if let Some(a) = session_active {
             app.active = a;
@@ -1474,6 +1493,10 @@ impl DnpApp {
                     self.open_builtin("CHANGELOG.md", CHANGELOG);
                 }
                 ui.separator();
+                if ui.button(tr!("Report a Bug…")).clicked() {
+                    self.report = Some(report::ReportForm::new());
+                }
+                ui.separator();
                 if ui.button(tr!("About dnp…")).clicked() {
                     self.about_open = true;
                 }
@@ -2092,6 +2115,7 @@ impl eframe::App for DnpApp {
         self.run_dialog(ui);
         self.preferences(ui.ctx());
         self.about_dialog(ui.ctx());
+        self.report_dialog(ui.ctx());
 
         let busy = self.tabs.iter().any(|t| t.doc.is_saving())
             || !self.tabs[self.active].doc.is_ready()

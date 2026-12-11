@@ -18,6 +18,12 @@ All notable changes to dnp are listed here. The format follows
   and Arch packages and `scripts/install.sh` install it.
 - **Help → Read Me and Help → Changelog** show the README and the
   changelog of the running version in a read-only tab.
+- **Help → Report a Bug:** writes an anonymous bug report (dnp version,
+  system, desktop, graphics, settings and the size and encoding of the
+  open files, never file names, paths, text or user names) and opens it
+  as a new GitHub issue in the browser, to check and submit there. When
+  dnp stops because of an internal error, the next report can include
+  the error message.
 
 ## [0.6.0] - 2026-12-11
 

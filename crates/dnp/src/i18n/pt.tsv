@@ -6,6 +6,7 @@
 (document closed)	(documento fechado)
 *.rs *.txt !*.lock	*.rs *.txt !*.lock
 1 match	1 ocorrência
+1. Open a file\n2. …	1. Abrir um arquivo\n2. …
 ; bookmarked the lines of the first {n}	; marcadas as linhas das primeiras {n}
 ; the document changed, so no lines were bookmarked	; o documento mudou, então nenhuma linha foi marcada
 A bar under the text that finds as you type (Ctrl+Alt+I)	Uma barra sob o texto que pesquisa enquanto você digita (Ctrl+Alt+I)
@@ -56,6 +57,7 @@ Convert to	Converter para
 Copy	Copiar
 Copy (Ctrl+C)	Copiar (Ctrl+C)
 Copy Path	Copiar caminho
+Copy Report	Copiar o relatório
 Count	Contar
 Count: {n} matches	Contagem: {n} ocorrências
 Count: {n} matches (stopped)	Contagem: {n} ocorrências (interrompido)
@@ -115,6 +117,7 @@ Highlighted word	Palavra realçada
 Highlighting failed: {e}	O realce falhou: {e}
 INS	INS
 In hidden folders	Em pastas ocultas
+Include the error that stopped dnp last time	Incluir o erro que parou o dnp da última vez
 Keep Unsaved Changes on Exit	Manter alterações não salvas ao sair
 Keep mine	Manter a minha
 Keep open	Manter aberto
@@ -157,9 +160,11 @@ No recent files	Nenhum arquivo recente
 Normal	Normal
 Not found	Não encontrado
 Not highlighted: {lang} files are highlighted up to {size}	Sem realce: arquivos {lang} são realçados até {size}
+Nothing is sent from here. Open on GitHub shows the issue in your browser, where you can still change it before you submit it (a GitHub account is needed).	Nada é enviado daqui. Abrir no GitHub mostra a issue no seu navegador, onde você ainda pode alterá-la antes de enviar (é preciso uma conta do GitHub).
 Numbers in the gutter (the cursor's line uses the text colour)	Números na margem (a linha do cursor usa a cor do texto)
 Only files without unsaved changes	Somente arquivos sem alterações não salvas
 Open Containing Folder	Abrir a pasta que o contém
+Open on GitHub	Abrir no GitHub
 Open…	Abrir…
 Open… (Ctrl+O)	Abrir… (Ctrl+O)
 Or click next to a line number	Ou clique ao lado de um número de linha
@@ -205,6 +210,9 @@ Replace with:	Substituir por:
 Replaced {n} occurrences	{n} ocorrências substituídas
 Replace…	Substituir…
 Replace… (Ctrl+H)	Substituir… (Ctrl+H)
+Report a Bug	Relatar um erro
+Report a Bug…	Relatar um erro…
+Report copied	Relatório copiado
 Reset	Redefinir
 Reset All Colors	Redefinir todas as cores
 Restore Default Zoom	Restaurar o zoom padrão
@@ -253,6 +261,7 @@ Space dots, tab arrows and line endings (View → Show Symbol)	Pontos de espaço
 Spaces as dots, tabs as arrows	Espaços como pontos, tabulações como setas
 Start Recording	Iniciar gravação
 Startup	Inicialização
+Steps to make it happen again:	Passos para reproduzi-lo:
 Stop	Parar
 Stop Recording	Parar gravação
 Suggest words while typing	Sugerir palavras ao digitar
@@ -262,6 +271,9 @@ Text zoom:	Zoom do texto:
 That document was closed	Esse documento foi fechado
 The document changed during Replace All; nothing was replaced	O documento mudou durante Substituir tudo; nada foi substituído
 The document changed while searching; search again	O documento mudou durante a pesquisa; pesquise de novo
+The issue form is open in your browser	O formulário da issue está aberto no seu navegador
+The report	O relatório
+The report is too long for a link: it is on the clipboard, paste it into the issue	O relatório é longo demais para um link: está na área de transferência, cole-o na issue
 The text cursor	O cursor de texto
 The text stays as it is; the next save writes it in this encoding	O texto fica como está; o próximo salvamento o grava nesta codificação
 Theme	Tema
@@ -284,6 +296,7 @@ Unsaved changes	Alterações não salvas
 Version {version}	Versão {version}
 View	Exibir
 Wait until the file has loaded to print it	Aguarde o arquivo carregar para imprimi-lo
+What happened?	O que aconteceu?
 When off, opening a file while dnp runs adds it as a tab to the running window. dnp --new-instance always opens a new window.	Desativado, um arquivo aberto com o dnp em execução vira uma aba na janela aberta. dnp --new-instance sempre abre uma nova janela.
 Whitespace symbols	Símbolos de espaço em branco
 Whole word	Palavra inteira
@@ -300,6 +313,8 @@ Zoom Out (Ctrl+-)	Reduzir (Ctrl+-)
 Zoom also with Ctrl+mouse wheel or Ctrl+Plus/Minus.	Zoom também com Ctrl+roda do mouse ou Ctrl+Mais/Menos.
 Zoom {percent}%	Zoom {percent}%
 Zoom:	Zoom:
+dnp adds facts about your system to what you write: versions, desktop, graphics, settings, and the size and encoding of the open files. It leaves out file names, paths, your text, and user and computer names.	O dnp acrescenta ao que você escreve dados do seu sistema: versões, área de trabalho, gráficos, configurações, e o tamanho e a codificação dos arquivos abertos. Deixa de fora nomes de arquivos, caminhos, seu texto e os nomes de usuário e do computador.
+dnp stopped because of an error last time. Help → Report a Bug can send it to the developer.	O dnp parou por causa de um erro da última vez. Ajuda → Relatar um erro pode enviá-lo ao desenvolvedor.
 indexing… {percent}% ({n} lines)	indexando… {percent}% ({n} linhas)
 length: {size}	tamanho: {size}
 lines: {n}	linhas: {n}

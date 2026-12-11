@@ -114,6 +114,31 @@ environment variables it reads. In a source checkout: `man ./assets/dnp.1`.
 Help → Read Me and Help → Changelog show this README and the changelog of
 the running version in a read-only tab. Save As keeps an editable copy.
 
+### Reporting bugs
+
+Help → Report a Bug writes a bug report for GitHub. You describe what
+happened and how to make it happen again; dnp adds facts that help to find
+the cause:
+
+- dnp's version, the distribution, kernel, X11 or Wayland and the desktop;
+- the graphics adapter and driver;
+- the interface language, theme, zoom and main settings;
+- how many files are open, their size and encodings, and the active tab's
+  language and line endings;
+- the error that stopped dnp last time, if it crashed.
+
+The report never holds file names, paths, the text you edit, or user and
+computer names: dnp replaces your home folder, user name and computer
+name wherever they would appear. The window shows the whole report.
+Nothing is sent from dnp: Open on GitHub opens the new-issue form in your
+browser, filled in, where you can still change it before submitting it
+(this needs a GitHub account). Copy Report puts the text on the clipboard
+instead.
+
+When dnp stops because of an internal error, it notes the error message
+in `~/.local/share/dnp/crash.txt`. The next start says so, and the next
+report offers to include it.
+
 ## Keyboard shortcuts
 
 | Keys | Action |
@@ -358,6 +383,7 @@ dnp keeps its data in `~/.local/share/dnp/`:
 |---|---|
 | `app.ron` | Settings, open files with cursor, scroll and bookmarks, recent files, window size, last macro |
 | `backup/` | Unsaved text of open tabs |
+| `crash.txt` | The error that stopped dnp, until it is reported |
 
 Files open on exit, and their cursor and scroll positions, come back on the
 next start.

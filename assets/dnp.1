@@ -196,6 +196,10 @@ defaults to
 The unsaved text of open tabs.
 After a crash, the next start restores it.
 .TP
+.I $XDG_DATA_HOME/dnp/crash.txt
+The error message that stopped dnp, if it crashed, until Help \(-> Report a
+Bug sends it.
+.TP
 .I $XDG_RUNTIME_DIR/dnp\-*.sock
 The socket a running dnp takes files on, one for each display.
 .SH ENVIRONMENT
@@ -254,6 +258,9 @@ dnp \-\-lang sh build
 .EE
 .RE
 .SH NOTES
+Help \(-> Report a Bug writes an anonymous bug report and opens it as a new
+GitHub issue in the web browser, to be checked and submitted there.
+.PP
 File dialogs and printing use the XDG desktop portal when it is running;
 without a print portal, dnp prints with
 .BR lp (1).

@@ -6,6 +6,7 @@
 (document closed)	(documento chiuso)
 *.rs *.txt !*.lock	*.rs *.txt !*.lock
 1 match	1 occorrenza
+1. Open a file\n2. …	1. Apri un file\n2. …
 ; bookmarked the lines of the first {n}	; aggiunto un segnalibro alle righe delle prime {n}
 ; the document changed, so no lines were bookmarked	; il documento è cambiato, quindi nessun segnalibro aggiunto
 A bar under the text that finds as you type (Ctrl+Alt+I)	Una barra sotto il testo che cerca mentre si digita (Ctrl+Alt+I)
@@ -56,6 +57,7 @@ Convert to	Converti in
 Copy	Copia
 Copy (Ctrl+C)	Copia (Ctrl+C)
 Copy Path	Copia percorso
+Copy Report	Copia il rapporto
 Count	Conta
 Count: {n} matches	Conteggio: {n} occorrenze
 Count: {n} matches (stopped)	Conteggio: {n} occorrenze (interrotto)
@@ -115,6 +117,7 @@ Highlighted word	Parola evidenziata
 Highlighting failed: {e}	Evidenziazione non riuscita: {e}
 INS	INS
 In hidden folders	Nelle cartelle nascoste
+Include the error that stopped dnp last time	Includi l'errore che ha fermato dnp l'ultima volta
 Keep Unsaved Changes on Exit	Mantieni le modifiche non salvate all'uscita
 Keep mine	Mantieni la mia
 Keep open	Tieni aperto
@@ -157,9 +160,11 @@ No recent files	Nessun file recente
 Normal	Normale
 Not found	Non trovato
 Not highlighted: {lang} files are highlighted up to {size}	Non evidenziato: i file {lang} sono evidenziati fino a {size}
+Nothing is sent from here. Open on GitHub shows the issue in your browser, where you can still change it before you submit it (a GitHub account is needed).	Da qui non viene inviato nulla. Apri su GitHub mostra la segnalazione nel browser, dove puoi ancora modificarla prima di inviarla (serve un account GitHub).
 Numbers in the gutter (the cursor's line uses the text colour)	Numeri nel margine (la riga del cursore usa il colore del testo)
 Only files without unsaved changes	Solo i file senza modifiche non salvate
 Open Containing Folder	Apri la cartella che lo contiene
+Open on GitHub	Apri su GitHub
 Open…	Apri…
 Open… (Ctrl+O)	Apri… (Ctrl+O)
 Or click next to a line number	Oppure fai clic accanto a un numero di riga
@@ -205,6 +210,9 @@ Replace with:	Sostituisci con:
 Replaced {n} occurrences	{n} occorrenze sostituite
 Replace…	Sostituisci…
 Replace… (Ctrl+H)	Sostituisci… (Ctrl+H)
+Report a Bug	Segnala un bug
+Report a Bug…	Segnala un bug…
+Report copied	Rapporto copiato
 Reset	Ripristina
 Reset All Colors	Ripristina tutti i colori
 Restore Default Zoom	Ripristina lo zoom predefinito
@@ -253,6 +261,7 @@ Space dots, tab arrows and line endings (View → Show Symbol)	Punti per gli spa
 Spaces as dots, tabs as arrows	Spazi come punti, tabulazioni come frecce
 Start Recording	Avvia registrazione
 Startup	Avvio
+Steps to make it happen again:	Passi per riprodurlo:
 Stop	Interrompi
 Stop Recording	Ferma registrazione
 Suggest words while typing	Suggerisci parole durante la digitazione
@@ -262,6 +271,9 @@ Text zoom:	Zoom del testo:
 That document was closed	Quel documento è stato chiuso
 The document changed during Replace All; nothing was replaced	Il documento è cambiato durante Sostituisci tutto; nulla è stato sostituito
 The document changed while searching; search again	Il documento è cambiato durante la ricerca; cerca di nuovo
+The issue form is open in your browser	Il modulo della segnalazione è aperto nel browser
+The report	Il rapporto
+The report is too long for a link: it is on the clipboard, paste it into the issue	Il rapporto è troppo lungo per un link: è negli appunti, incollalo nella segnalazione
 The text cursor	Il cursore del testo
 The text stays as it is; the next save writes it in this encoding	Il testo resta com'è; il prossimo salvataggio lo scrive in questa codifica
 Theme	Tema
@@ -284,6 +296,7 @@ Unsaved changes	Modifiche non salvate
 Version {version}	Versione {version}
 View	Visualizza
 Wait until the file has loaded to print it	Attendi il caricamento del file per stamparlo
+What happened?	Che cosa è successo?
 When off, opening a file while dnp runs adds it as a tab to the running window. dnp --new-instance always opens a new window.	Se disattivato, un file aperto mentre dnp è in esecuzione si aggiunge come scheda alla finestra aperta. dnp --new-instance apre sempre una nuova finestra.
 Whitespace symbols	Simboli di spaziatura
 Whole word	Parola intera
@@ -300,6 +313,8 @@ Zoom Out (Ctrl+-)	Riduci (Ctrl+-)
 Zoom also with Ctrl+mouse wheel or Ctrl+Plus/Minus.	Zoom anche con Ctrl+rotellina o Ctrl+Più/Meno.
 Zoom {percent}%	Zoom {percent}%
 Zoom:	Zoom:
+dnp adds facts about your system to what you write: versions, desktop, graphics, settings, and the size and encoding of the open files. It leaves out file names, paths, your text, and user and computer names.	dnp aggiunge a ciò che scrivi informazioni sul sistema: versioni, desktop, grafica, impostazioni, e dimensione e codifica dei file aperti. Esclude nomi di file, percorsi, il tuo testo e i nomi utente e del computer.
+dnp stopped because of an error last time. Help → Report a Bug can send it to the developer.	dnp si è fermato per un errore l'ultima volta. Aiuto → Segnala un bug può inviarlo allo sviluppatore.
 indexing… {percent}% ({n} lines)	indicizzazione… {percent}% ({n} righe)
 length: {size}	lunghezza: {size}
 lines: {n}	righe: {n}

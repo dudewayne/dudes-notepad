@@ -4,11 +4,13 @@ mod app;
 mod appearance;
 mod backup;
 mod cli;
+mod crash;
 mod desktop;
 mod editor;
 mod i18n;
 mod instance;
 mod print;
+mod report;
 mod settings;
 mod wayland_dnd;
 
@@ -54,6 +56,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     let no_session = args.no_session;
+    crash::install();
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
