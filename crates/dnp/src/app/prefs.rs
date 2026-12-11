@@ -34,6 +34,8 @@ impl DnpApp {
                                 .on_hover_text("Light or dark as the desktop prefers");
                             ui.radio_value(&mut s.theme, ThemeChoice::Light, "Light");
                             ui.radio_value(&mut s.theme, ThemeChoice::Dark, "Dark");
+                            ui.radio_value(&mut s.theme, ThemeChoice::DarkLight, "Dark Light")
+                                .on_hover_text("Dark with lighter greys");
                         });
                         ui.end_row();
 
@@ -117,22 +119,19 @@ impl DnpApp {
 }
 
 /// The Colors column: each editor colour with a picker and a Reset button.
-/// Dark and light themes keep their own choices; this edits the one in use.
+/// Each theme keeps its own choices; this edits the one in use.
 fn colors(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
-    let dark = ui.visuals().dark_mode;
-    ui.heading(if dark {
-        "Colors (dark theme)"
-    } else {
-        "Colors (light theme)"
+    use crate::appearance::Shade;
+    let shade = Shade::of(s.theme, ui.visuals().dark_mode);
+    ui.heading(match shade {
+        Shade::Light => "Colors (light theme)",
+        Shade::Dark => "Colors (dark theme)",
+        Shade::DarkLight => "Colors (Dark Light theme)",
     });
-    ui.label(egui::RichText::new("Dark and light themes keep their own colours.").weak());
+    ui.label(egui::RichText::new("Each theme keeps its own colours.").weak());
     ui.add_space(4.0);
-    let chosen = if dark {
-        &mut s.colors_dark
-    } else {
-        &mut s.colors_light
-    };
-    let pal = Palette::new(ui.visuals(), chosen);
+    let chosen = s.colors_of_mut(shade);
+    let pal = Palette::new(ui.visuals(), chosen, shade);
     egui::Grid::new("prefs-colors")
         .num_columns(3)
         .spacing([12.0, 6.0])

@@ -125,3 +125,67 @@ mod tests {
         assert_eq!(as_u32(&Value::from("x")), None);
     }
 }
+
+/// The look in use: egui's light or dark mode, or dark mode with the
+/// lighter greys of Dark Light.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shade {
+    Light,
+    #[default]
+    Dark,
+    DarkLight,
+}
+
+impl Shade {
+    /// The shade `theme` gives, `dark` being egui's mode in use (the
+    /// desktop's choice for "Follow desktop").
+    pub fn of(theme: crate::settings::ThemeChoice, dark: bool) -> Self {
+        use crate::settings::ThemeChoice;
+        match (dark, theme) {
+            (false, _) => Self::Light,
+            (true, ThemeChoice::DarkLight) => Self::DarkLight,
+            (true, _) => Self::Dark,
+        }
+    }
+
+    /// egui's visuals for this shade.
+    pub fn visuals(self) -> egui::Visuals {
+        match self {
+            Self::Light => egui::Visuals::light(),
+            Self::Dark => egui::Visuals::dark(),
+            Self::DarkLight => dark_light_visuals(),
+        }
+    }
+}
+
+/// Dark Light: egui's dark theme with every grey lifted by about 25 steps
+/// and tinted slightly blue, so it reads as dark grey rather than black.
+fn dark_light_visuals() -> egui::Visuals {
+    use egui::{Color32, Stroke};
+    let g = |n: u8| Color32::from_rgb(n.saturating_sub(3), n, n.saturating_add(5));
+    let mut v = egui::Visuals::dark();
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = g(52);
+    w.noninteractive.weak_bg_fill = g(52);
+    w.noninteractive.bg_stroke = Stroke::new(1.0, g(84));
+    w.noninteractive.fg_stroke = Stroke::new(1.0, g(190));
+    w.inactive.weak_bg_fill = g(74);
+    w.inactive.bg_fill = g(84);
+    w.inactive.fg_stroke = Stroke::new(1.0, g(228));
+    w.hovered.weak_bg_fill = g(88);
+    w.hovered.bg_fill = g(94);
+    w.hovered.bg_stroke = Stroke::new(1.0, g(165));
+    w.active.weak_bg_fill = g(66);
+    w.active.bg_fill = g(80);
+    w.open.weak_bg_fill = g(70);
+    w.open.bg_fill = g(52);
+    w.open.bg_stroke = Stroke::new(1.0, g(84));
+    w.open.fg_stroke = Stroke::new(1.0, g(228));
+    v.window_fill = g(52);
+    v.panel_fill = g(52);
+    v.window_stroke = Stroke::new(1.0, g(84));
+    v.extreme_bg_color = g(38);
+    v.faint_bg_color = g(58);
+    v.selection.bg_fill = Color32::from_rgb(38, 96, 150);
+    v
+}

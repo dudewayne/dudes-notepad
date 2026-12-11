@@ -167,6 +167,8 @@ pub struct DnpApp {
     /// Tabs that Close All (or Close Others / to the Right) still has to
     /// close; unsaved ones are asked about one by one.
     to_close: Vec<TabId>,
+    /// The look applied (see `apply_theme`).
+    shade: crate::appearance::Shade,
     /// The tab bar's scroll position as last shown.
     tab_scroll: TabScroll,
     /// An offset for the tab bar to scroll to (its arrow buttons).
@@ -219,6 +221,8 @@ impl DnpApp {
             prompt: None,
             exiting: false,
             to_close: Vec::new(),
+            // Not a real shade yet: `apply_theme` sets the visuals first time.
+            shade: crate::appearance::Shade::Light,
             tab_scroll: TabScroll::default(),
             tab_scroll_to: None,
             tab_shown: None,
@@ -275,17 +279,22 @@ impl DnpApp {
     }
 
     /// Switches egui between light and dark as the setting (or the
-    /// desktop) asks.
-    fn apply_theme(&self, ctx: &egui::Context) {
+    /// desktop) asks, with Dark Light's greys in place of dark's.
+    fn apply_theme(&mut self, ctx: &egui::Context) {
         let wanted = match self.settings.theme {
             ThemeChoice::Light => egui::Theme::Light,
-            ThemeChoice::Dark => egui::Theme::Dark,
+            ThemeChoice::Dark | ThemeChoice::DarkLight => egui::Theme::Dark,
             ThemeChoice::System => self
                 .system_theme
                 .get()
                 .or_else(|| ctx.system_theme())
                 .unwrap_or(egui::Theme::Dark),
         };
+        let shade = crate::appearance::Shade::of(self.settings.theme, wanted == egui::Theme::Dark);
+        if shade != self.shade {
+            self.shade = shade;
+            ctx.set_visuals_of(wanted, shade.visuals());
+        }
         if ctx.theme() != wanted {
             ctx.set_theme(wanted);
         }
@@ -958,6 +967,8 @@ impl DnpApp {
                         .on_hover_text("Light or dark as the desktop prefers");
                     ui.radio_value(t, ThemeChoice::Light, "Light");
                     ui.radio_value(t, ThemeChoice::Dark, "Dark");
+                    ui.radio_value(t, ThemeChoice::DarkLight, "Dark Light")
+                        .on_hover_text("Dark with lighter greys");
                 });
             });
             ui.menu_button("Macro", |ui| {
@@ -1434,11 +1445,9 @@ impl eframe::App for DnpApp {
         tab.view.column_mode = self.settings.column_mode;
         tab.view.smart_highlight = self.settings.smart_highlight;
         tab.view.word_wrap = self.settings.word_wrap;
-        let colors = if ui.visuals().dark_mode {
-            &self.settings.colors_dark
-        } else {
-            &self.settings.colors_light
-        };
+        let shade = crate::appearance::Shade::of(self.settings.theme, ui.visuals().dark_mode);
+        tab.view.shade = shade;
+        let colors = self.settings.colors_of(shade);
         if tab.view.colors != *colors {
             tab.view.colors = colors.clone();
         }

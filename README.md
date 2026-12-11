@@ -12,7 +12,7 @@ gigabytes, instantly, and stays responsive while you edit them.
 - **Syntax highlighting** for 17 languages, including code embedded in
   other languages.
 - **Linux native.** X11 and Wayland, light and dark themes that follow the
-  desktop, `.deb`/`.rpm`/Arch packages.
+  desktop, a softer Dark Light theme, `.deb`/`.rpm`/Arch packages.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
@@ -226,12 +226,14 @@ Mouse:
   - search matches and the highlighted word;
   - line numbers, cursor and bookmarks.
 
-  Dark and light themes keep separate choices, and each colour has a Reset
+  Each theme keeps its own choices, and each colour has a Reset
   button. Syntax-highlighted code keeps its language colours.
 - **Themes.** View → Theme follows the desktop's light or dark setting by
   default and switches live when it changes. It reads the freedesktop
   settings portal, which GNOME, KDE, Cinnamon and others fill in; without
-  a portal dnp stays dark.
+  a portal dnp stays dark. Light, Dark and **Dark Light** can also be
+  chosen directly. Dark Light is a dark grey rather than near-black theme,
+  with code and highlight colours tuned to stay readable on it.
 - **Zoom** from 30% to 400%. Menus keep their size, and the zoom level
   shows in the status bar when it is not 100%.
 - **One window** by default; Preferences can allow more.
@@ -250,7 +252,7 @@ Settings → Preferences gathers every setting in one window:
 - more than one window
 - keeping unsaved changes on exit
 - reloading changed files
-- editor colours, for the dark and the light theme
+- editor colours, for each theme
 
 Changes apply at once.
 

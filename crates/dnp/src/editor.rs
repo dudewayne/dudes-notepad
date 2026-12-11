@@ -8,6 +8,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::appearance::Shade;
 use crate::settings::{ColorItem, ColorOverrides};
 use dnp_core::brackets::{Brace, brace_at};
 use dnp_core::search::Regex;
@@ -70,6 +71,8 @@ pub struct EditorState {
     wrap_width: Option<f32>,
     /// Colours chosen in Preferences for the current theme (set by the app).
     pub colors: ColorOverrides,
+    /// The theme in use, for the default and syntax colours (set by the app).
+    pub shade: Shade,
     /// Highlight other occurrences of a selected whole word (set by the app).
     pub smart_highlight: bool,
     /// The selected word and its compiled pattern, kept between frames.
@@ -117,6 +120,7 @@ impl Default for EditorState {
             word_wrap: false,
             wrap_width: None,
             colors: ColorOverrides::new(),
+            shade: Shade::default(),
             smart_highlight: true,
             word_pattern: None,
             brace: None,
@@ -223,13 +227,21 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn new(v: &egui::Visuals, chosen: &ColorOverrides) -> Self {
+    pub fn new(v: &egui::Visuals, chosen: &ColorOverrides, shade: Shade) -> Self {
         let get = |item: ColorItem| {
             chosen
                 .get(item.key())
                 .map(|&[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a))
         };
-        let dark = v.dark_mode;
+        // Default highlight colours (RGBA): light, dark, Dark Light.
+        let pick = |item, [r, g, b, a]: [u8; 4], d: [u8; 4], dl: [u8; 4]| {
+            let [r, g, b, a] = match shade {
+                Shade::Light => [r, g, b, a],
+                Shade::Dark => d,
+                Shade::DarkLight => dl,
+            };
+            get(item).unwrap_or(Color32::from_rgba_unmultiplied(r, g, b, a))
+        };
         let text = get(ColorItem::Text).unwrap_or(v.text_color());
         let background = get(ColorItem::Background).unwrap_or(v.extreme_bg_color);
         let cursor = get(ColorItem::Cursor);
@@ -243,34 +255,39 @@ impl Palette {
             current_line: get(ColorItem::CurrentLine)
                 .unwrap_or(background.lerp_to_gamma(text, 0.07)),
             // Search hits: amber on dark, yellow marker on light backgrounds.
-            search_match: get(ColorItem::SearchMatch).unwrap_or(if dark {
-                Color32::from_rgba_unmultiplied(160, 125, 0, 90)
-            } else {
-                Color32::from_rgba_unmultiplied(255, 215, 0, 140)
-            }),
-            word_match: get(ColorItem::WordMatch).unwrap_or(if dark {
-                Color32::from_rgba_unmultiplied(60, 170, 90, 80)
-            } else {
-                Color32::from_rgba_unmultiplied(80, 200, 110, 110)
-            }),
-            brace_match: get(ColorItem::BraceMatch).unwrap_or(if dark {
-                Color32::from_rgba_unmultiplied(110, 150, 255, 110)
-            } else {
-                Color32::from_rgba_unmultiplied(90, 140, 255, 110)
-            }),
-            bad_brace: get(ColorItem::BadBrace).unwrap_or(if dark {
-                Color32::from_rgba_unmultiplied(230, 60, 60, 130)
-            } else {
-                Color32::from_rgba_unmultiplied(255, 80, 80, 130)
-            }),
+            search_match: pick(
+                ColorItem::SearchMatch,
+                [255, 215, 0, 140],
+                [160, 125, 0, 90],
+                [200, 160, 20, 105],
+            ),
+            word_match: pick(
+                ColorItem::WordMatch,
+                [80, 200, 110, 110],
+                [60, 170, 90, 80],
+                [80, 190, 110, 95],
+            ),
+            brace_match: pick(
+                ColorItem::BraceMatch,
+                [90, 140, 255, 110],
+                [110, 150, 255, 110],
+                [120, 165, 255, 125],
+            ),
+            bad_brace: pick(
+                ColorItem::BadBrace,
+                [255, 80, 80, 130],
+                [230, 60, 60, 130],
+                [240, 80, 80, 145],
+            ),
             line_number: get(ColorItem::LineNumber).unwrap_or(v.weak_text_color()),
             cursor: cursor.unwrap_or(v.text_cursor.stroke.color),
             cursor_unfocused: cursor.map_or(v.weak_text_color(), |c| c.gamma_multiply(0.5)),
-            bookmark: get(ColorItem::Bookmark).unwrap_or(if dark {
-                Color32::from_rgb(80, 150, 255)
-            } else {
-                Color32::from_rgb(30, 100, 220)
-            }),
+            bookmark: pick(
+                ColorItem::Bookmark,
+                [30, 100, 220, 255],
+                [80, 150, 255, 255],
+                [100, 165, 255, 255],
+            ),
             gutter: background.lerp_to_gamma(text, 0.05),
         }
     }
@@ -390,7 +407,7 @@ struct Metrics {
     row_h: f32,
     char_w: f32,
     text_color: Color32,
-    dark: bool,
+    shade: Shade,
     /// Syntax spans covering the visible lines (sorted).
     spans: Arc<[Span]>,
     /// Row width to wrap lines at, if word wrap is on.
@@ -398,7 +415,7 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn new(ui: &Ui, zoom: f32) -> Self {
+    fn new(ui: &Ui, zoom: f32, shade: Shade) -> Self {
         let mut font = TextStyle::Monospace.resolve(ui.style());
         font.size = (font.size * zoom).max(4.0);
         let (row_h, char_w) = ui
@@ -409,7 +426,7 @@ impl Metrics {
             row_h: (row_h * 1.2).round(),
             char_w,
             text_color: ui.visuals().text_color(),
-            dark: ui.visuals().dark_mode,
+            shade,
             spans: Arc::new([]),
             wrap: None,
         }
@@ -574,7 +591,7 @@ impl Metrics {
             let Some(kind) = kind else {
                 return egui::TextFormat::simple(self.font.clone(), self.text_color);
             };
-            let color = kind_color(kind, self.dark);
+            let color = kind_color(kind, self.shade);
             let mut f = egui::TextFormat::simple(self.font.clone(), color);
             f.italics = kind == Kind::Emphasis;
             if kind == Kind::Link {
@@ -610,29 +627,36 @@ impl Metrics {
     }
 }
 
-/// Colour of a syntax kind, for dark or light backgrounds.
-fn kind_color(kind: Kind, dark: bool) -> Color32 {
-    let (d, l) = match kind {
-        Kind::Keyword => ((86, 156, 214), (0, 0, 220)),
-        Kind::String => ((206, 145, 120), (163, 21, 21)),
-        Kind::Escape => ((215, 186, 125), (190, 90, 0)),
-        Kind::Comment => ((106, 153, 85), (0, 128, 0)),
-        Kind::Number => ((181, 206, 168), (9, 134, 88)),
-        Kind::Constant => ((79, 193, 255), (0, 112, 193)),
-        Kind::Builtin => ((197, 134, 192), (175, 0, 219)),
-        Kind::Function => ((220, 220, 170), (121, 94, 38)),
-        Kind::Type => ((78, 201, 176), (38, 127, 153)),
-        Kind::Property => ((156, 220, 254), (0, 16, 128)),
-        Kind::Operator => ((190, 190, 190), (60, 60, 60)),
-        Kind::Punctuation => ((150, 150, 150), (110, 110, 110)),
-        Kind::Tag => ((86, 156, 214), (128, 0, 0)),
-        Kind::Attribute => ((156, 220, 254), (200, 0, 0)),
-        Kind::Heading => ((86, 156, 214), (0, 0, 160)),
-        Kind::Emphasis => ((212, 212, 212), (40, 40, 40)),
-        Kind::Strong => ((255, 255, 255), (0, 0, 0)),
-        Kind::Link => ((79, 193, 255), (0, 102, 204)),
+/// Colour of a syntax kind in each theme. Dark follows the familiar dark
+/// editor colours; Dark Light lifts the darker ones and softens pure white,
+/// so all keep their contrast on its grey background.
+fn kind_color(kind: Kind, shade: Shade) -> Color32 {
+    // (dark, Dark Light, light)
+    let (d, dl, l) = match kind {
+        Kind::Keyword => ((86, 156, 214), (110, 175, 235), (0, 0, 220)),
+        Kind::String => ((206, 145, 120), (218, 162, 136), (163, 21, 21)),
+        Kind::Escape => ((215, 186, 125), (224, 194, 132), (190, 90, 0)),
+        Kind::Comment => ((106, 153, 85), (128, 175, 106), (0, 128, 0)),
+        Kind::Number => ((181, 206, 168), (190, 215, 175), (9, 134, 88)),
+        Kind::Constant => ((79, 193, 255), (102, 202, 255), (0, 112, 193)),
+        Kind::Builtin => ((197, 134, 192), (212, 152, 207), (175, 0, 219)),
+        Kind::Function => ((220, 220, 170), (226, 223, 176), (121, 94, 38)),
+        Kind::Type => ((78, 201, 176), (96, 212, 187), (38, 127, 153)),
+        Kind::Property => ((156, 220, 254), (164, 216, 250), (0, 16, 128)),
+        Kind::Operator => ((190, 190, 190), (202, 204, 208), (60, 60, 60)),
+        Kind::Punctuation => ((150, 150, 150), (166, 168, 174), (110, 110, 110)),
+        Kind::Tag => ((86, 156, 214), (110, 175, 235), (128, 0, 0)),
+        Kind::Attribute => ((156, 220, 254), (164, 216, 250), (200, 0, 0)),
+        Kind::Heading => ((86, 156, 214), (110, 175, 235), (0, 0, 160)),
+        Kind::Emphasis => ((212, 212, 212), (216, 218, 222), (40, 40, 40)),
+        Kind::Strong => ((255, 255, 255), (244, 245, 248), (0, 0, 0)),
+        Kind::Link => ((79, 193, 255), (102, 202, 255), (0, 102, 204)),
     };
-    let (r, g, b) = if dark { d } else { l };
+    let (r, g, b) = match shade {
+        Shade::Dark => d,
+        Shade::DarkLight => dl,
+        Shade::Light => l,
+    };
     Color32::from_rgb(r, g, b)
 }
 
@@ -663,8 +687,8 @@ pub fn show(
     highlight: Option<&Regex>,
     syntax: Option<&mut Syntax>,
 ) -> egui::Response {
-    let mut m = Metrics::new(ui, st.zoom);
-    let pal = Palette::new(ui.visuals(), &st.colors);
+    let mut m = Metrics::new(ui, st.zoom, st.shade);
+    let pal = Palette::new(ui.visuals(), &st.colors, st.shade);
     m.text_color = pal.text;
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     let id = response.id;
@@ -1385,7 +1409,7 @@ fn is_recordable(ev: &Event) -> bool {
 /// Replays recorded macro events, as if typed. Returns false when the
 /// document refused an edit (read-only), so a repeat loop can stop.
 pub fn play(ui: &Ui, doc: &mut Document, st: &mut EditorState, events: &[Event]) -> bool {
-    let mut m = Metrics::new(ui, st.zoom);
+    let mut m = Metrics::new(ui, st.zoom, st.shade);
     m.wrap = st.wrap_width;
     doc.break_undo_group();
     for ev in events {
@@ -1727,7 +1751,7 @@ mod tests {
     #[test]
     fn chosen_colors_replace_the_theme_ones() {
         let dark = egui::Visuals::dark();
-        let theme = Palette::new(&dark, &ColorOverrides::new());
+        let theme = Palette::new(&dark, &ColorOverrides::new(), Shade::Dark);
         assert_eq!(theme.text, dark.text_color());
         assert_eq!(theme.selected_text, None);
         assert_eq!(theme.get(ColorItem::SelectedText), theme.text);
@@ -1737,7 +1761,7 @@ mod tests {
         chosen.insert("selected_text".into(), [1, 2, 3, 255]);
         chosen.insert("background".into(), [250, 250, 240, 255]);
         chosen.insert("from_a_newer_dnp".into(), [9, 9, 9, 9]);
-        let p = Palette::new(&dark, &chosen);
+        let p = Palette::new(&dark, &chosen, Shade::Dark);
         assert_eq!(p.text, Color32::from_rgb(200, 10, 10));
         assert_eq!(p.selected_text, Some(Color32::from_rgb(1, 2, 3)));
         assert_eq!(p.background, Color32::from_rgb(250, 250, 240));
@@ -1747,8 +1771,59 @@ mod tests {
         assert_eq!(p.selection, theme.selection);
         // Translucent highlights keep their alpha.
         chosen.insert("search_match".into(), [255, 0, 0, 100]);
-        let p = Palette::new(&dark, &chosen);
+        let p = Palette::new(&dark, &chosen, Shade::Dark);
         assert_eq!(p.search_match.to_srgba_unmultiplied(), [255, 0, 0, 100]);
+    }
+
+    #[test]
+    fn dark_light_code_colours_are_readable() {
+        // WCAG contrast ratio of each syntax colour on Dark Light's editor
+        // background: at least 4.5:1, as for normal text.
+        fn lum(c: Color32) -> f64 {
+            let ch = |v: u8| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.039_28 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+        }
+        let bg = Shade::DarkLight.visuals().extreme_bg_color;
+        for kind in [
+            Kind::Keyword,
+            Kind::String,
+            Kind::Escape,
+            Kind::Comment,
+            Kind::Number,
+            Kind::Constant,
+            Kind::Builtin,
+            Kind::Function,
+            Kind::Type,
+            Kind::Property,
+            Kind::Operator,
+            Kind::Punctuation,
+            Kind::Tag,
+            Kind::Attribute,
+            Kind::Heading,
+            Kind::Emphasis,
+            Kind::Strong,
+            Kind::Link,
+        ] {
+            let c = kind_color(kind, Shade::DarkLight);
+            let ratio = (lum(c) + 0.05) / (lum(bg) + 0.05);
+            assert!(ratio >= 4.5, "{kind:?}: {ratio:.2}");
+        }
+        // Its own palette differs from the dark one.
+        let dl = Palette::new(
+            &Shade::DarkLight.visuals(),
+            &ColorOverrides::new(),
+            Shade::DarkLight,
+        );
+        let d = Palette::new(&Shade::Dark.visuals(), &ColorOverrides::new(), Shade::Dark);
+        assert_ne!(dl.background, d.background);
+        assert_ne!(dl.search_match, d.search_match);
     }
 
     #[test]

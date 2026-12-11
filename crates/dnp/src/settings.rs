@@ -50,6 +50,8 @@ pub struct Settings {
     pub colors_dark: ColorOverrides,
     /// Editor colours chosen in Preferences, for the light theme.
     pub colors_light: ColorOverrides,
+    /// Editor colours chosen in Preferences, for the Dark Light theme.
+    pub colors_dark_light: ColorOverrides,
 }
 
 /// Editor colours that differ from the theme's, as unmultiplied RGBA by
@@ -149,6 +151,8 @@ pub enum ThemeChoice {
     System,
     Light,
     Dark,
+    /// Dark with lighter greys: dark grey rather than black.
+    DarkLight,
 }
 
 impl Default for Settings {
@@ -170,6 +174,7 @@ impl Default for Settings {
             allow_multiple_instances: false,
             colors_dark: ColorOverrides::new(),
             colors_light: ColorOverrides::new(),
+            colors_dark_light: ColorOverrides::new(),
         }
     }
 }
@@ -190,6 +195,25 @@ pub struct SessionFile {
 }
 
 impl Settings {
+    /// The editor colours chosen for `shade`.
+    pub fn colors_of(&self, shade: crate::appearance::Shade) -> &ColorOverrides {
+        use crate::appearance::Shade;
+        match shade {
+            Shade::Light => &self.colors_light,
+            Shade::Dark => &self.colors_dark,
+            Shade::DarkLight => &self.colors_dark_light,
+        }
+    }
+
+    pub fn colors_of_mut(&mut self, shade: crate::appearance::Shade) -> &mut ColorOverrides {
+        use crate::appearance::Shade;
+        match shade {
+            Shade::Light => &mut self.colors_light,
+            Shade::Dark => &mut self.colors_dark,
+            Shade::DarkLight => &mut self.colors_dark_light,
+        }
+    }
+
     /// Zooms the editor text `steps` steps of 10% in (or out if negative).
     pub fn zoom_by(&mut self, steps: i32) {
         let z = i32::from(self.zoom) + steps * i32::from(ZOOM_STEP);

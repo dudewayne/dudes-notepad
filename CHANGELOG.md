@@ -6,6 +6,14 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Dark Light theme** (View → Theme and Preferences): dark grey instead of
+  near-black, with lighter panels and widgets. Its code colours and its
+  highlights (search matches, highlighted word, brackets, bookmarks) are
+  tuned for the grey background, and Preferences → Colors keeps separate
+  choices for it.
+
 ### Changed
 
 - **Tab bar scrolling.** When the tabs don't fit, the tab bar no longer
