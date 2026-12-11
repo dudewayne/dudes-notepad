@@ -186,6 +186,14 @@ Mouse:
 - Replace All is one undo step.
 - Find in Files skips binary files and, unless asked, hidden folders.
   Filters look like `*.rs *.toml !*.lock`.
+- **Mark** (Search → Mark…, Ctrl+M): Mark All highlights every match in its
+  own colour and says how many there are. The marks stay after the window
+  closes, until Search → Clear All Marks. "Bookmark line" also bookmarks
+  each line with a match.
+- **Incremental search** (Search → Incremental Search, Ctrl+Alt+I): a bar
+  under the editor that finds as you type, with the match count. Enter and
+  Shift+Enter (or ◀ ▶) step through the matches; Highlight all shows them
+  all; Esc closes it.
 
 ### Syntax highlighting
 
@@ -227,7 +235,7 @@ Mouse:
 - **Colours.** Settings → Preferences → Colors sets the editor's colours:
   - plain text and selected text;
   - background, selection and current line;
-  - search matches and the highlighted word;
+  - search matches, marked text and the highlighted word;
   - line numbers, cursor and bookmarks;
   - whitespace and line ending symbols.
 

@@ -20,6 +20,7 @@ mod disk;
 mod encoding;
 mod macros;
 mod prefs;
+mod quick;
 mod search;
 mod toolbar;
 mod unsaved;
@@ -182,6 +183,7 @@ pub struct DnpApp {
     dialog: Option<mpsc::Receiver<DialogReply>>,
     settings: Settings,
     search: SearchUi,
+    quick: quick::QuickSearch,
     macros: macros::Macros,
     /// Files dropped under Wayland (winit only reports them on X11).
     wayland_drops: Option<crate::wayland_dnd::Drops>,
@@ -231,6 +233,7 @@ impl DnpApp {
             dialog: None,
             settings,
             search: SearchUi::default(),
+            quick: quick::QuickSearch::default(),
             macros: macros::Macros::default(),
             wayland_drops: wayland_drops(cc),
             last_disk_check: std::time::Instant::now(),
@@ -776,6 +779,20 @@ impl DnpApp {
         if pressed(cmd(Key::H)) {
             self.open_search(SearchPanel::Replace);
         }
+        if pressed(cmd(Key::M)) {
+            self.open_search(SearchPanel::Mark);
+        }
+        if pressed(KeyboardShortcut::new(
+            Modifiers::COMMAND | Modifiers::ALT,
+            Key::I,
+        )) {
+            self.open_quick_search();
+            // Keep a stray "i" out of the file.
+            ui.input_mut(|i| {
+                i.events
+                    .retain(|e| !matches!(e, egui::Event::Text(t) if t.eq_ignore_ascii_case("i")))
+            });
+        }
         if pressed(cmd(Key::G)) {
             self.search.open_goto();
         }
@@ -911,6 +928,16 @@ impl DnpApp {
                 }
                 if item(ui, "Find in Files…", "Ctrl+Shift+F") {
                     self.open_search(SearchPanel::Files);
+                }
+                if item(ui, "Incremental Search", "Ctrl+Alt+I") {
+                    self.open_quick_search();
+                }
+                ui.separator();
+                if item(ui, "Mark…", "Ctrl+M") {
+                    self.open_search(SearchPanel::Mark);
+                }
+                if item(ui, "Clear All Marks", "") {
+                    self.search_action(Action::ClearMarks);
                 }
                 ui.separator();
                 if item(ui, "Go To…", "Ctrl+G") {
@@ -1450,8 +1477,9 @@ impl eframe::App for DnpApp {
         egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
         self.disk_bar(ui);
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+        self.quick_search_bar(ui);
         self.results_panel(ui);
-        let highlight = self.search.highlight();
+        let highlight = self.search.highlight().or_else(|| self.quick.highlight());
         let repaint = self.repaint_fn();
         let tab = &mut self.tabs[self.active];
         tab.view.column_mode = self.settings.column_mode;

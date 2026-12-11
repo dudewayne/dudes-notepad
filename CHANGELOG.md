@@ -8,6 +8,13 @@ All notable changes to dnp are listed here. The format follows
 
 ### Added
 
+- **Mark.** The Find window has a Mark tab (Search → Mark…, Ctrl+M), as in
+  Notepad++: Mark All highlights every match in its own colour and reports
+  the count; the marks stay until Search → Clear All Marks. "Bookmark line"
+  also bookmarks the matching lines.
+- **Incremental search** (Search → Incremental Search, Ctrl+Alt+I): a quick
+  search bar under the editor that finds as you type and shows the match
+  count, with next/previous, Match case and Highlight all.
 - **Show whitespace and line endings.** View → Show Symbol has Show
   Whitespace and Tab (spaces as dots, tabs as arrows), Show End of Line
   (`CR` / `LF` marks after each line) and Show All Characters, as in
@@ -24,6 +31,11 @@ All notable changes to dnp are listed here. The format follows
   shows a scroll bar on hover. Arrow buttons at its right end scroll the
   tabs instead, and so does the mouse wheel over the tabs. Switching to a
   tab out of view scrolls it into view.
+
+### Fixed
+
+- The editor keeps the keyboard when a panel around it opens or closes
+  (such as the new quick search bar).
 
 ## [0.4.0] - 2026-12-11
 

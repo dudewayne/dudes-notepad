@@ -67,6 +67,9 @@ pub struct EditorState {
     pub column_mode: bool,
     /// Wrap long lines at the window edge (set by the app).
     pub word_wrap: bool,
+    /// Search → Mark: matches of this pattern are marked (set by the app's
+    /// Mark All, cleared by Clear All Marks).
+    pub mark: Option<Regex>,
     /// Show spaces and tabs as dots and arrows (set by the app).
     pub show_whitespace: bool,
     /// Show line endings as CR / LF marks (set by the app).
@@ -122,6 +125,7 @@ impl Default for EditorState {
             block: None,
             column_mode: false,
             word_wrap: false,
+            mark: None,
             show_whitespace: false,
             show_eol: false,
             wrap_width: None,
@@ -221,6 +225,7 @@ pub struct Palette {
     pub selection: Color32,
     pub current_line: Color32,
     pub search_match: Color32,
+    pub mark: Color32,
     pub word_match: Color32,
     pub brace_match: Color32,
     pub bad_brace: Color32,
@@ -269,6 +274,12 @@ impl Palette {
                 [160, 125, 0, 90],
                 [200, 160, 20, 105],
             ),
+            mark: pick(
+                ColorItem::Mark,
+                [190, 110, 255, 105],
+                [150, 80, 220, 120],
+                [170, 105, 240, 125],
+            ),
             word_match: pick(
                 ColorItem::WordMatch,
                 [80, 200, 110, 110],
@@ -310,6 +321,7 @@ impl Palette {
             ColorItem::Selection => self.selection,
             ColorItem::CurrentLine => self.current_line,
             ColorItem::SearchMatch => self.search_match,
+            ColorItem::Mark => self.mark,
             ColorItem::WordMatch => self.word_match,
             ColorItem::BraceMatch => self.brace_match,
             ColorItem::BadBrace => self.bad_brace,
@@ -735,8 +747,12 @@ pub fn show(
     let mut m = Metrics::new(ui, st.zoom, st.shade);
     let pal = Palette::new(ui.visuals(), &st.colors, st.shade);
     m.text_color = pal.text;
-    let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-    let id = response.id;
+    // A fixed id, not egui's automatic one: that one depends on the layout,
+    // and keyboard focus would be lost when a panel (like the quick search
+    // bar) opens or closes around the editor.
+    let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+    let id = egui::Id::unique("dnp-editor");
+    let response = ui.interact(rect, id, Sense::click_and_drag());
 
     st.cursor = st.cursor.min(doc.len());
     st.anchor = st.anchor.min(doc.len());
@@ -1213,6 +1229,7 @@ pub fn show(
         };
         let word_hits = word_re.as_ref().map_or(Vec::new(), |re| hits(re, true));
         let search_hits = highlight.map_or(Vec::new(), |re| hits(re, false));
+        let mark_hits = st.mark.as_ref().map_or(Vec::new(), |re| hits(re, false));
         let full = doc.line_range(line).unwrap_or(lr.start..lr.start);
         let line_end_incl = doc.next_char(full.end).max(full.end + 1);
         let n_rows = lr.rows.len();
@@ -1255,6 +1272,7 @@ pub fn show(
                 }
             }
             for (list, color) in [
+                (&mark_hits, pal.mark),
                 (&word_hits, pal.word_match),
                 (&search_hits, pal.search_match),
             ] {

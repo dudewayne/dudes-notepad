@@ -72,6 +72,7 @@ pub enum ColorItem {
     Selection,
     CurrentLine,
     SearchMatch,
+    Mark,
     WordMatch,
     BraceMatch,
     BadBrace,
@@ -82,13 +83,14 @@ pub enum ColorItem {
 }
 
 impl ColorItem {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Text,
         Self::SelectedText,
         Self::Background,
         Self::Selection,
         Self::CurrentLine,
         Self::SearchMatch,
+        Self::Mark,
         Self::WordMatch,
         Self::BraceMatch,
         Self::BadBrace,
@@ -106,6 +108,7 @@ impl ColorItem {
             Self::Selection => "selection",
             Self::CurrentLine => "current_line",
             Self::SearchMatch => "search_match",
+            Self::Mark => "mark",
             Self::WordMatch => "word_match",
             Self::BraceMatch => "brace_match",
             Self::BadBrace => "bad_brace",
@@ -124,6 +127,7 @@ impl ColorItem {
             Self::Selection => "Selection",
             Self::CurrentLine => "Current line",
             Self::SearchMatch => "Search matches",
+            Self::Mark => "Marked text",
             Self::WordMatch => "Highlighted word",
             Self::BraceMatch => "Matching brackets",
             Self::BadBrace => "Unmatched bracket",
@@ -142,6 +146,7 @@ impl ColorItem {
             Self::Selection => "Behind selected text",
             Self::CurrentLine => "Behind the line with the cursor",
             Self::SearchMatch => "Behind matches of the Find window's search",
+            Self::Mark => "Behind text marked with Search → Mark (Mark All)",
             Self::WordMatch => "Behind other occurrences of a selected word",
             Self::BraceMatch => "Behind the bracket at the cursor and the one it pairs with",
             Self::BadBrace => "Behind a bracket at the cursor that has no partner",

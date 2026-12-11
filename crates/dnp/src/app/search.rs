@@ -27,6 +27,7 @@ pub enum SearchPanel {
     Find,
     Replace,
     Files,
+    Mark,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +39,8 @@ pub enum Action {
     Replace,
     ReplaceAll,
     FindInFiles,
+    MarkAll,
+    ClearMarks,
     PickFolder,
     Stop,
 }
@@ -52,6 +55,8 @@ pub struct SearchUi {
     dir: String,
     filters: String,
     hidden: bool,
+    /// Mark All also bookmarks the lines with a match.
+    mark_bookmark: bool,
     /// Last outcome shown in the dialog; `true` marks an error.
     status: Option<(String, bool)>,
     compiled: Option<(Query, Result<Regex, String>)>,
@@ -73,6 +78,7 @@ impl Default for SearchUi {
             dir: String::new(),
             filters: String::new(),
             hidden: false,
+            mark_bookmark: false,
             status: None,
             compiled: None,
             running: None,
@@ -104,13 +110,22 @@ enum Running {
         dir: PathBuf,
         job: Job<FilesResult>,
     },
+    /// Mark All: counts the matches, and lists them to bookmark their lines.
+    Mark {
+        tab: TabId,
+        state: StateId,
+        bookmark: bool,
+        job: Job<FindAll>,
+    },
 }
 
 impl Running {
     fn cancel(&self) {
         match self {
             Running::Find { job, .. } => job.cancel(),
-            Running::Count { job } | Running::FindAll { job, .. } => job.cancel(),
+            Running::Count { job } | Running::FindAll { job, .. } | Running::Mark { job, .. } => {
+                job.cancel()
+            }
             Running::ReplaceAll { job, .. } => job.cancel(),
             Running::Files { job, .. } => job.cancel(),
         }
@@ -119,7 +134,9 @@ impl Running {
     fn progress_text(&self) -> String {
         let frac = match self {
             Running::Find { job, .. } => job.fraction(),
-            Running::Count { job } | Running::FindAll { job, .. } => job.fraction(),
+            Running::Count { job } | Running::FindAll { job, .. } | Running::Mark { job, .. } => {
+                job.fraction()
+            }
             Running::ReplaceAll { job, .. } => job.fraction(),
             Running::Files { job, .. } => return format!("{} files searched…", job.units()),
         };
@@ -164,7 +181,9 @@ impl SearchUi {
 
     /// What to highlight in the editor while the dialog or results are shown.
     pub fn highlight(&mut self) -> Option<Regex> {
-        if (!self.open && self.results.is_none()) || self.query.text.is_empty() {
+        // On the Mark tab the marks themselves show the matches.
+        let marking = self.open && self.panel == SearchPanel::Mark;
+        if (!self.open && self.results.is_none()) || marking || self.query.text.is_empty() {
             return None;
         }
         self.regex().ok()
@@ -219,6 +238,10 @@ impl DnpApp {
                     r.cancel();
                 }
                 return;
+            }
+            Action::ClearMarks => {
+                self.tab().view.mark = None;
+                return self.search_status("Marks cleared", false);
             }
             Action::PickFolder => {
                 let dir = self.search.dir.clone();
@@ -303,7 +326,23 @@ impl DnpApp {
                     }),
                 }
             }
-            Action::Replace | Action::PickFolder | Action::Stop => unreachable!("handled above"),
+            Action::MarkAll => {
+                let bookmark = self.search.mark_bookmark;
+                self.tabs[self.active].view.mark = Some(re.clone());
+                // Lines to bookmark come from the hits; a count needs none.
+                let limit = if bookmark { MAX_RESULTS } else { 0 };
+                Running::Mark {
+                    tab: id,
+                    state,
+                    bookmark,
+                    job: Job::spawn(len, done, move |c, p| {
+                        search::find_all(&snap, &re, limit, c, p)
+                    }),
+                }
+            }
+            Action::Replace | Action::ClearMarks | Action::PickFolder | Action::Stop => {
+                unreachable!("handled above")
+            }
         };
         self.search.running = Some(running);
         self.search.status = None;
@@ -415,6 +454,45 @@ impl DnpApp {
                     }
                 }
             },
+            Running::Mark {
+                tab,
+                state,
+                bookmark,
+                job,
+            } => match job.poll() {
+                JobStatus::Running => {
+                    self.search.running = Some(Running::Mark {
+                        tab,
+                        state,
+                        bookmark,
+                        job,
+                    })
+                }
+                JobStatus::Died => self.search_status("Mark All failed", true),
+                JobStatus::Done(r) => {
+                    let stopped = if r.complete { "" } else { " (stopped)" };
+                    let n = r.total;
+                    let what = if n == 1 { "match" } else { "matches" };
+                    let mut msg = format!("Marked {n} {what}{stopped}");
+                    if bookmark && let Some(i) = self.index_of(tab) {
+                        let doc = &mut self.tabs[i].doc;
+                        if doc.state() == state {
+                            let mut lines = doc.bookmarks().clone();
+                            lines.extend(r.hits.iter().map(|h| doc.line_of_offset(h.start)));
+                            doc.set_bookmarks(lines);
+                            if r.hits.len() < n {
+                                msg += &format!(
+                                    "; bookmarked the lines of the first {}",
+                                    r.hits.len()
+                                );
+                            }
+                        } else {
+                            msg += "; the document changed, so no lines were bookmarked";
+                        }
+                    }
+                    self.search_status(msg, false);
+                }
+            },
             Running::Files { dir, job } => match job.poll() {
                 JobStatus::Running => self.search.running = Some(Running::Files { dir, job }),
                 JobStatus::Died => self.search_status("Find in Files failed", true),
@@ -501,15 +579,16 @@ impl DnpApp {
                     ui.selectable_value(&mut s.panel, SearchPanel::Find, "Find");
                     ui.selectable_value(&mut s.panel, SearchPanel::Replace, "Replace");
                     ui.selectable_value(&mut s.panel, SearchPanel::Files, "Find in Files");
+                    ui.selectable_value(&mut s.panel, SearchPanel::Mark, "Mark");
                 });
                 ui.separator();
                 let enter = |r: &egui::Response| {
                     r.lost_focus() && r.ctx.input(|i| i.key_pressed(Key::Enter))
                 };
-                let default_action = if s.panel == SearchPanel::Files {
-                    Action::FindInFiles
-                } else {
-                    Action::FindNext
+                let default_action = match s.panel {
+                    SearchPanel::Files => Action::FindInFiles,
+                    SearchPanel::Mark => Action::MarkAll,
+                    SearchPanel::Find | SearchPanel::Replace => Action::FindNext,
                 };
                 egui::Grid::new("search-fields")
                     .num_columns(2)
@@ -555,10 +634,17 @@ impl DnpApp {
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut s.query.match_case, "Match case");
                     ui.checkbox(&mut s.query.whole_word, "Whole word");
-                    if s.panel == SearchPanel::Files {
-                        ui.checkbox(&mut s.hidden, "In hidden folders");
-                    } else {
-                        ui.checkbox(&mut s.wrap, "Wrap around");
+                    match s.panel {
+                        SearchPanel::Files => {
+                            ui.checkbox(&mut s.hidden, "In hidden folders");
+                        }
+                        SearchPanel::Mark => {
+                            ui.checkbox(&mut s.mark_bookmark, "Bookmark line")
+                                .on_hover_text("Also bookmark every line with a match");
+                        }
+                        SearchPanel::Find | SearchPanel::Replace => {
+                            ui.checkbox(&mut s.wrap, "Wrap around");
+                        }
                     }
                 });
                 ui.horizontal(|ui| {
@@ -589,6 +675,10 @@ impl DnpApp {
                             button(ui, "Replace All", Action::ReplaceAll);
                         }
                         SearchPanel::Files => button(ui, "Find All", Action::FindInFiles),
+                        SearchPanel::Mark => {
+                            button(ui, "Mark All", Action::MarkAll);
+                            button(ui, "Clear All Marks", Action::ClearMarks);
+                        }
                     }
                 });
                 if let Some(run) = &s.running {
