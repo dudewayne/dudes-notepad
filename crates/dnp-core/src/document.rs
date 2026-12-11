@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, BufWriter, Write};
 use std::ops::Range;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
@@ -55,8 +56,11 @@ fn write_file(
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    // A new file gets the usual rw-rw-rw- less the umask (often 644), as
+    // any program creating a file would; temp files default to 600.
     let tmp = tempfile::Builder::new()
         .prefix(".dnp-save-")
+        .permissions(fs::Permissions::from_mode(0o666))
         .tempfile_in(dir)?;
     {
         let w = BufWriter::with_capacity(1 << 20, tmp.as_file());
@@ -929,6 +933,28 @@ mod tests {
         }
         assert!(!doc.is_modified());
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn saving_keeps_or_gives_normal_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let umask = {
+            let probe = dir.path().join("probe");
+            fs::File::create(&probe).unwrap();
+            0o666 & !fs::metadata(&probe).unwrap().permissions().mode() & 0o777
+        };
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        // A new file: like any newly created file, not owner-only.
+        let new = dir.path().join("new.txt");
+        let mut doc = doc_from("text");
+        doc.save_as(&new).unwrap();
+        assert_eq!(mode(&new), 0o666 & !umask);
+        // An existing file keeps its own permissions.
+        let old = dir.path().join("old.txt");
+        fs::write(&old, "x").unwrap();
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o640)).unwrap();
+        doc.save_as(&old).unwrap();
+        assert_eq!(mode(&old), 0o640);
     }
 
     #[test]

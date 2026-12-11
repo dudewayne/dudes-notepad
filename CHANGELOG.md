@@ -42,6 +42,13 @@ All notable changes to dnp are listed here. The format follows
   entry is renamed from Incremental Search to Quick Search (still
   Ctrl+Alt+I).
 
+### Fixed
+
+- **Files saved under a new name were readable only by you** (permissions
+  600). They now get the usual permissions for new files (644 with the
+  common umask), like files other programs create. Saving over an existing
+  file still keeps its permissions.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added
