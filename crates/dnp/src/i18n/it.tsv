@@ -33,6 +33,7 @@ Bookmarks	Segnalibri
 Can't find "{text}"	Impossibile trovare "{text}"
 Cancel	Annulla
 Cannot print: no print dialog ({why}), and {error}	Impossibile stampare: nessuna finestra di stampa ({why}), e {error}
+Changelog	Registro delle modifiche
 Choose folder	Scegli cartella
 Clear All Bookmarks	Rimuovi tutti i segnalibri
 Clear All Marks	Rimuovi tutte le marcature
@@ -181,6 +182,7 @@ Printing failed: {error}	Stampa non riuscita: {error}
 Print…	Stampa…
 Quick Search	Ricerca rapida
 Quick Search Bar	Barra di ricerca rapida
+Read Me	Leggimi
 Read-only	Sola lettura
 Read-only until line indexing finishes	Sola lettura finché l'indicizzazione delle righe non termina
 Read-only: editing {encoding} files is not supported yet	Sola lettura: la modifica dei file {encoding} non è ancora supportata

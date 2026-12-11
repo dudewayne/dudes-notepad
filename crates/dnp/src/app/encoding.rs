@@ -47,31 +47,33 @@ impl DnpApp {
         });
 
         let mut convert = None;
-        ui.menu_button(tr!("Convert to"), |ui| {
-            for &(name, bom, label) in UNICODE {
-                let e = TextEncoding::by_name(name, bom).expect("known label");
-                if ui.selectable_label(current == e, label).clicked() {
-                    convert = Some(e);
-                    ui.close();
-                }
-            }
-            ui.separator();
-            for (group, names) in &CHOICES[1..] {
-                ui.menu_button(*group, |ui| {
-                    for name in *names {
-                        let e = TextEncoding::by_name(name, false).expect("known label");
-                        if ui.selectable_label(current == e, *name).clicked() {
-                            convert = Some(e);
-                            ui.close();
-                        }
+        ui.add_enabled_ui(!doc.is_read_only(), |ui| {
+            ui.menu_button(tr!("Convert to"), |ui| {
+                for &(name, bom, label) in UNICODE {
+                    let e = TextEncoding::by_name(name, bom).expect("known label");
+                    if ui.selectable_label(current == e, label).clicked() {
+                        convert = Some(e);
+                        ui.close();
                     }
-                });
-            }
-        })
-        .response
-        .on_hover_text(tr!(
-            "The text stays as it is; the next save writes it in this encoding"
-        ));
+                }
+                ui.separator();
+                for (group, names) in &CHOICES[1..] {
+                    ui.menu_button(*group, |ui| {
+                        for name in *names {
+                            let e = TextEncoding::by_name(name, false).expect("known label");
+                            if ui.selectable_label(current == e, *name).clicked() {
+                                convert = Some(e);
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+            })
+            .response
+            .on_hover_text(tr!(
+                "The text stays as it is; the next save writes it in this encoding"
+            ));
+        });
 
         if let Some(e) = reopen {
             self.reload_as(i, e);

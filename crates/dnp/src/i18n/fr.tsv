@@ -33,6 +33,7 @@ Bookmarks	Signets
 Can't find "{text}"	Impossible de trouver « {text} »
 Cancel	Annuler
 Cannot print: no print dialog ({why}), and {error}	Impossible d'imprimer : pas de boîte d'impression ({why}), et {error}
+Changelog	Journal des modifications
 Choose folder	Choisir un dossier
 Clear All Bookmarks	Effacer tous les signets
 Clear All Marks	Effacer tous les marquages
@@ -181,6 +182,7 @@ Printing failed: {error}	L'impression a échoué : {error}
 Print…	Imprimer…
 Quick Search	Recherche rapide
 Quick Search Bar	Barre de recherche rapide
+Read Me	Lisez-moi
 Read-only	Lecture seule
 Read-only until line indexing finishes	Lecture seule jusqu'à la fin de l'indexation des lignes
 Read-only: editing {encoding} files is not supported yet	Lecture seule : la modification des fichiers {encoding} n'est pas encore prise en charge

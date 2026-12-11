@@ -33,6 +33,7 @@ Bookmarks	Marcadores
 Can't find "{text}"	Não foi possível encontrar "{text}"
 Cancel	Cancelar
 Cannot print: no print dialog ({why}), and {error}	Não é possível imprimir: sem diálogo de impressão ({why}), e {error}
+Changelog	Registro de alterações
 Choose folder	Escolher pasta
 Clear All Bookmarks	Limpar todos os marcadores
 Clear All Marks	Limpar todas as marcações
@@ -181,6 +182,7 @@ Printing failed: {error}	A impressão falhou: {error}
 Print…	Imprimir…
 Quick Search	Pesquisa rápida
 Quick Search Bar	Barra de pesquisa rápida
+Read Me	Leia-me
 Read-only	Somente leitura
 Read-only until line indexing finishes	Somente leitura até a indexação das linhas terminar
 Read-only: editing {encoding} files is not supported yet	Somente leitura: a edição de arquivos {encoding} ainda não é suportada

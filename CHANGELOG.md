@@ -16,6 +16,8 @@ All notable changes to dnp are listed here. The format follows
 - **Manual page:** `man dnp` describes the options, the main shortcuts,
   the files dnp keeps and the environment variables it reads. The deb, rpm
   and Arch packages and `scripts/install.sh` install it.
+- **Help → Read Me and Help → Changelog** show the README and the
+  changelog of the running version in a read-only tab.
 
 ## [0.6.0] - 2026-12-11
 

@@ -33,6 +33,7 @@ Bookmarks	Lesezeichen
 Can't find "{text}"	„{text}“ nicht gefunden
 Cancel	Abbrechen
 Cannot print: no print dialog ({why}), and {error}	Drucken nicht möglich: kein Druckdialog ({why}), und {error}
+Changelog	Änderungsprotokoll
 Choose folder	Ordner wählen
 Clear All Bookmarks	Alle Lesezeichen entfernen
 Clear All Marks	Alle Markierungen entfernen
@@ -181,6 +182,7 @@ Printing failed: {error}	Drucken fehlgeschlagen: {error}
 Print…	Drucken…
 Quick Search	Schnellsuche
 Quick Search Bar	Schnellsuchleiste
+Read Me	Liesmich
 Read-only	Schreibgeschützt
 Read-only until line indexing finishes	Schreibgeschützt, bis die Zeilen indiziert sind
 Read-only: editing {encoding} files is not supported yet	Schreibgeschützt: Bearbeiten von {encoding}-Dateien wird noch nicht unterstützt

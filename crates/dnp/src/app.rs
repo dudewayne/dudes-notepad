@@ -483,6 +483,33 @@ impl DnpApp {
         self.active = self.tabs.len() - 1;
     }
 
+    /// Shows `text`, built into dnp, as a read-only Markdown tab named
+    /// `name`; if that tab is open already, switches to it.
+    fn open_builtin(&mut self, name: &str, text: &'static str) {
+        let open = self.tabs.iter().position(|t| {
+            !t.away
+                && t.doc.is_read_only()
+                && t.doc.path().is_none()
+                && t.doc.display_name() == name
+        });
+        if let Some(i) = open {
+            self.select(i);
+            return;
+        }
+        let mut doc = Document::from_source(
+            None,
+            Source::from_bytes(text.as_bytes().to_vec()),
+            self.repaint_fn(),
+        );
+        doc.set_read_only(true);
+        self.drop_blank_tab();
+        self.push_tab(doc);
+        let tab = self.tab();
+        tab.untitled = None;
+        tab.doc.set_untitled_name(name);
+        tab.lang = LangChoice::from_name("Markdown").unwrap_or(LangChoice::Auto);
+    }
+
     /// Opens `path` (or switches to it if already open). Returns success.
     fn open(&mut self, path: PathBuf) -> bool {
         if let Some(i) = self
@@ -1440,6 +1467,13 @@ impl DnpApp {
                 }
             });
             ui.menu_button(tr!("Help"), |ui| {
+                if ui.button(tr!("Read Me")).clicked() {
+                    self.open_builtin("README.md", README);
+                }
+                if ui.button(tr!("Changelog")).clicked() {
+                    self.open_builtin("CHANGELOG.md", CHANGELOG);
+                }
+                ui.separator();
                 if ui.button(tr!("About dnp…")).clicked() {
                     self.about_open = true;
                 }
@@ -2137,6 +2171,10 @@ fn human_size(bytes: usize) -> String {
         format!("{v:.1} {}", UNITS[u])
     }
 }
+
+/// dnp's README and changelog, for the Help menu.
+const README: &str = include_str!("../../../README.md");
+const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
 /// The lowest number from 1 up that is not in `used`.
 fn lowest_unused(used: &[u32]) -> u32 {

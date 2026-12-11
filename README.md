@@ -111,6 +111,9 @@ status bar shows the progress.
 `man dnp` has the options, the main shortcuts, the files dnp keeps and the
 environment variables it reads. In a source checkout: `man ./assets/dnp.1`.
 
+Help → Read Me and Help → Changelog show this README and the changelog of
+the running version in a read-only tab. Save As keeps an editable copy.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

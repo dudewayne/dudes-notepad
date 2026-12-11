@@ -208,6 +208,8 @@ pub struct Document {
     fold_rev: u64,
     /// Name shown while the document has no file ("new 1").
     untitled: String,
+    /// Shown only, never edited (dnp's own README, for one).
+    read_only: bool,
 }
 
 impl Document {
@@ -296,6 +298,7 @@ impl Document {
             folded: BTreeSet::new(),
             fold_rev: 0,
             untitled: "new".to_owned(),
+            read_only: false,
             save_job: None,
             changes: None,
         }
@@ -323,9 +326,18 @@ impl Document {
         self.table.is_some()
     }
 
-    /// Editing needs the full index.
+    /// Editing needs the full index, and a document not made read-only.
     pub fn is_editable(&self) -> bool {
-        self.is_ready()
+        self.is_ready() && !self.read_only
+    }
+
+    /// Makes the document read-only (or editable again).
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     /// The encoding of the file as last read or written.
@@ -763,6 +775,8 @@ impl Document {
             Ok(()) => {
                 self.disk = DiskStamp::of(&job.path);
                 self.path = Some(job.path.clone());
+                // A saved copy of a read-only text is the user's file.
+                self.read_only = false;
                 self.history.mark_saved(job.state);
                 self.file_encoding = job.encoding;
                 self.lossy = false;
@@ -1168,6 +1182,25 @@ mod tests {
         assert_eq!(text_of(&doc), "abcd");
         assert!(!doc.is_modified());
         assert_eq!(doc.path(), Some(path.as_path()));
+    }
+
+    #[test]
+    fn read_only_until_saved_as_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("copy.md");
+        let mut doc = doc_from("# Title");
+        doc.set_read_only(true);
+        assert!(!doc.is_editable());
+        assert_eq!(doc.replace(0..0, b"x"), None);
+        assert!(!doc.can_undo() && !doc.is_modified());
+        assert_eq!(text_of(&doc), "# Title");
+        // Saving a copy makes it an ordinary file.
+        doc.start_save(path.clone(), || {}).unwrap();
+        while doc.poll().is_none() {
+            std::thread::yield_now();
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# Title");
+        assert!(doc.is_editable() && !doc.is_read_only());
     }
 
     #[test]

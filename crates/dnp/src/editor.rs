@@ -2079,7 +2079,9 @@ fn insert(doc: &mut Document, st: &mut EditorState, text: &[u8]) -> bool {
 }
 
 fn refuse(doc: &Document, st: &mut EditorState) {
-    st.notice = Some(if doc.is_ready() {
+    st.notice = Some(if doc.is_read_only() {
+        tr!("This document is read-only").to_owned()
+    } else if doc.is_ready() {
         tr!(
             "Read-only: editing {encoding} files is not supported yet",
             encoding = doc.encoding.label()
