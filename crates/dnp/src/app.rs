@@ -167,6 +167,12 @@ pub struct DnpApp {
     /// Tabs that Close All (or Close Others / to the Right) still has to
     /// close; unsaved ones are asked about one by one.
     to_close: Vec<TabId>,
+    /// The tab bar's scroll position as last shown.
+    tab_scroll: TabScroll,
+    /// An offset for the tab bar to scroll to (its arrow buttons).
+    tab_scroll_to: Option<f32>,
+    /// The active tab the tab bar last scrolled into view.
+    tab_shown: Option<TabId>,
     /// File → Save All is asking for names of new files, one by one.
     saving_all: bool,
     allow_close: bool,
@@ -213,6 +219,9 @@ impl DnpApp {
             prompt: None,
             exiting: false,
             to_close: Vec::new(),
+            tab_scroll: TabScroll::default(),
+            tab_scroll_to: None,
+            tab_shown: None,
             saving_all: false,
             allow_close: false,
             dialog: None,
@@ -1034,78 +1043,143 @@ impl DnpApp {
             ui.scope_id().with("tab-bar-background"),
             egui::Sense::click(),
         );
-        egui::ScrollArea::horizontal()
-            // Dragging moves tabs, never the bar (on touch screens too).
-            .scroll_source(egui::scroll_area::ScrollSource {
-                drag: egui::scroll_area::DragScroll::Never,
-                ..egui::scroll_area::ScrollSource::ALL
-            })
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    // Each tab's area (label and close button), for dropping.
-                    let mut spots = Vec::with_capacity(self.tabs.len());
-                    let mut dragging = None;
-                    let last = self.tabs.len() - 1;
-                    for (i, tab) in self.tabs.iter().enumerate() {
-                        let r = ui
-                            .selectable_label(i == self.active, tab.label())
-                            .interact(egui::Sense::drag());
-                        let x = ui.small_button("×").on_hover_text("Close");
-                        spots.push(r.rect.union(x.rect));
-                        if r.dragged() || r.drag_stopped() {
-                            dragging = Some((i, r.drag_stopped()));
-                        }
-                        r.context_menu(|ui| {
-                            let path = tab.doc.path().is_some();
-                            let mut entry = |ui: &mut egui::Ui, label, cmd, on: bool| {
-                                if ui.add_enabled(on, egui::Button::new(label)).clicked() {
-                                    command = Some((cmd, i));
-                                }
-                            };
-                            entry(ui, "Close", TabCommand::Close, true);
-                            entry(ui, "Close Others", TabCommand::CloseOthers, last > 0);
-                            entry(ui, "Close to the Right", TabCommand::CloseRight, i < last);
-                            ui.separator();
-                            entry(ui, "Copy Path", TabCommand::CopyPath, path);
-                            entry(ui, "Open Containing Folder", TabCommand::OpenFolder, path);
+        // Tabs that do not fit scroll with the mouse wheel or the arrow
+        // buttons at the right end; there is no scroll bar.
+        let mut step = None;
+        let scroll = self.tab_scroll;
+        let reveal = self.tabs.get(self.active).map(|t| t.id);
+        let reveal = (reveal != self.tab_shown).then_some(reveal).flatten();
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let out = ui
+            .with_layout(layout, |ui| {
+                if scroll.overflows() {
+                    let arrow = |ui: &mut egui::Ui, text, on, tip| {
+                        ui.add_enabled(on, egui::Button::new(text).small())
+                            .on_hover_text(tip)
+                            .clicked()
+                    };
+                    if arrow(ui, "▶", scroll.can_right(), "Scroll tabs right") {
+                        step = Some(1.0);
+                    }
+                    if arrow(ui, "◀", scroll.can_left(), "Scroll tabs left") {
+                        step = Some(-1.0);
+                    }
+                }
+                let layout = egui::Layout::left_to_right(egui::Align::Center);
+                ui.with_layout(layout, |ui| {
+                    // The plain (vertical) wheel scrolls the tabs sideways.
+                    ui.style_mut().always_scroll_the_only_direction = true;
+                    let mut area = egui::ScrollArea::horizontal()
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        // Dragging moves tabs, never the bar (on touch screens too).
+                        .scroll_source(egui::scroll_area::ScrollSource {
+                            drag: egui::scroll_area::DragScroll::Never,
+                            ..egui::scroll_area::ScrollSource::ALL
                         });
-                        let r = match tab.doc.path() {
-                            Some(p) => r.on_hover_text(p.display().to_string()),
-                            None => r,
-                        };
-                        if r.clicked() {
-                            select = Some(i);
-                        }
-                        if r.middle_clicked() || x.clicked() {
-                            close = Some(i);
-                        }
-                        ui.separator();
+                    if let Some(x) = self.tab_scroll_to.take() {
+                        area = area.horizontal_scroll_offset(x);
                     }
-                    // Dragging a tab: a marker where it would land, and the
-                    // move when it is dropped.
-                    if let Some((from, dropped)) = dragging
-                        && let Some(p) = ui.ctx().pointer_latest_pos()
-                    {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                        let slot = drop_slot(&spots, p.x);
-                        if slot != from && slot != from + 1 {
-                            let x = match spots.get(slot) {
-                                Some(r) => r.left() - 4.0,
-                                None => spots[last].right() + 4.0,
-                            };
-                            let y = spots[from].y_range();
-                            ui.painter().vline(
-                                x,
-                                y,
-                                egui::Stroke::new(2.0, ui.visuals().selection.bg_fill),
-                            );
-                            if dropped {
-                                moved = Some((from, if slot > from { slot - 1 } else { slot }));
+                    area.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            // Each tab's area (label and close button), for dropping.
+                            let mut spots = Vec::with_capacity(self.tabs.len());
+                            let mut dragging = None;
+                            let last = self.tabs.len() - 1;
+                            for (i, tab) in self.tabs.iter().enumerate() {
+                                let r = ui
+                                    .selectable_label(i == self.active, tab.label())
+                                    .interact(egui::Sense::drag());
+                                let x = ui.small_button("×").on_hover_text("Close");
+                                spots.push(r.rect.union(x.rect));
+                                if Some(tab.id) == reveal {
+                                    ui.scroll_to_rect(r.rect.union(x.rect), None);
+                                }
+                                if r.dragged() || r.drag_stopped() {
+                                    dragging = Some((i, r.drag_stopped()));
+                                }
+                                r.context_menu(|ui| {
+                                    let path = tab.doc.path().is_some();
+                                    let mut entry = |ui: &mut egui::Ui, label, cmd, on: bool| {
+                                        if ui.add_enabled(on, egui::Button::new(label)).clicked() {
+                                            command = Some((cmd, i));
+                                        }
+                                    };
+                                    entry(ui, "Close", TabCommand::Close, true);
+                                    entry(ui, "Close Others", TabCommand::CloseOthers, last > 0);
+                                    entry(
+                                        ui,
+                                        "Close to the Right",
+                                        TabCommand::CloseRight,
+                                        i < last,
+                                    );
+                                    ui.separator();
+                                    entry(ui, "Copy Path", TabCommand::CopyPath, path);
+                                    entry(
+                                        ui,
+                                        "Open Containing Folder",
+                                        TabCommand::OpenFolder,
+                                        path,
+                                    );
+                                });
+                                let r = match tab.doc.path() {
+                                    Some(p) => r.on_hover_text(p.display().to_string()),
+                                    None => r,
+                                };
+                                if r.clicked() {
+                                    select = Some(i);
+                                }
+                                if r.middle_clicked() || x.clicked() {
+                                    close = Some(i);
+                                }
+                                ui.separator();
                             }
-                        }
-                    }
-                });
-            });
+                            // Dragging a tab: a marker where it would land, and the
+                            // move when it is dropped.
+                            if let Some((from, dropped)) = dragging
+                                && let Some(p) = ui.ctx().pointer_latest_pos()
+                            {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                                let slot = drop_slot(&spots, p.x);
+                                if slot != from && slot != from + 1 {
+                                    let x = match spots.get(slot) {
+                                        Some(r) => r.left() - 4.0,
+                                        None => spots[last].right() + 4.0,
+                                    };
+                                    let y = spots[from].y_range();
+                                    ui.painter().vline(
+                                        x,
+                                        y,
+                                        egui::Stroke::new(2.0, ui.visuals().selection.bg_fill),
+                                    );
+                                    if dropped {
+                                        moved =
+                                            Some((from, if slot > from { slot - 1 } else { slot }));
+                                    }
+                                }
+                            }
+                        });
+                    })
+                })
+                .inner
+            })
+            .inner;
+        self.tab_shown = reveal.or(self.tab_shown);
+        let now = TabScroll {
+            offset: out.state.clamped_offset().x,
+            max: (out.content_size.x - out.inner_rect.width()).max(0.0),
+            width: out.inner_rect.width(),
+        };
+        // The arrows take room when they appear: lay out again, and show
+        // the active tab again in the narrower bar.
+        if now.overflows() != scroll.overflows() {
+            self.tab_shown = None;
+            ui.ctx().request_repaint();
+        }
+        self.tab_scroll = now;
+        if let Some(dir) = step {
+            self.tab_scroll_to = Some((now.offset + dir * now.width * 0.6).clamp(0.0, now.max));
+            ui.ctx().request_repaint();
+        }
         if let Some(i) = select {
             self.active = i;
             self.tab().view.focus();
@@ -1529,4 +1603,27 @@ enum TabCommand {
 /// left of `x` (0 = first, `spots.len()` = last).
 fn drop_slot(spots: &[egui::Rect], x: f32) -> usize {
     spots.iter().filter(|r| r.center().x < x).count()
+}
+
+/// How far the tab bar is scrolled, and how far it can be.
+#[derive(Clone, Copy, Debug, Default)]
+struct TabScroll {
+    offset: f32,
+    max: f32,
+    /// The visible width.
+    width: f32,
+}
+
+impl TabScroll {
+    fn overflows(self) -> bool {
+        self.max > 0.5
+    }
+
+    fn can_left(self) -> bool {
+        self.offset > 0.5
+    }
+
+    fn can_right(self) -> bool {
+        self.offset < self.max - 0.5
+    }
 }

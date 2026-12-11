@@ -6,6 +6,13 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Tab bar scrolling.** When the tabs don't fit, the tab bar no longer
+  shows a scroll bar on hover. Arrow buttons at its right end scroll the
+  tabs instead, and so does the mouse wheel over the tabs. Switching to a
+  tab out of view scrolls it into view.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added
