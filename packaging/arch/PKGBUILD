@@ -1,5 +1,5 @@
 # Packages the dnp binary built by the release workflow (like an AUR -bin
-# package). Expects next to it: dnp, dnp.desktop, dnp.svg, dnp.png,
+# package). Expects next to it: dnp, dnp.desktop, dnp.svg, dnp.png, dnp.1,
 # LICENSE and README.md. The workflow sets pkgver from the release tag.
 pkgname=dnp
 pkgver=0.1.0
@@ -15,14 +15,15 @@ optdepends=('vulkan-icd-loader: Vulkan rendering instead of OpenGL'
             'xdg-desktop-portal: file open and save dialogs')
 # The binary comes stripped: no separate -debug package.
 options=('!debug' '!strip')
-source=('dnp' 'dnp.desktop' 'dnp.svg' 'dnp.png' 'LICENSE' 'README.md')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+source=('dnp' 'dnp.desktop' 'dnp.svg' 'dnp.png' 'dnp.1' 'LICENSE' 'README.md')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
     install -Dm755 dnp "$pkgdir/usr/bin/dnp"
     install -Dm644 dnp.desktop "$pkgdir/usr/share/applications/dnp.desktop"
     install -Dm644 dnp.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/dnp.svg"
     install -Dm644 dnp.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/dnp.png"
+    install -Dm644 dnp.1 "$pkgdir/usr/share/man/man1/dnp.1"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/dnp/LICENSE"
     install -Dm644 README.md "$pkgdir/usr/share/doc/dnp/README.md"
 }

@@ -216,4 +216,32 @@ mod tests {
         assert!(cmd(&["-x"]).unwrap_err().contains("unknown option"));
         assert!(known_lang("Plain") && known_lang("C++") && !known_lang("cobol"));
     }
+
+    /// assets/dnp.1 describes every option that --help lists.
+    #[test]
+    fn manpage_has_every_option() {
+        let man = include_str!("../../../assets/dnp.1").replace("\\-", "-");
+        // Option names alone: "-nN" and "--line=42" become "-n", "--line".
+        let name = |w: &str| {
+            w.trim_end_matches(|c: char| c.is_ascii_uppercase() || ".)=".contains(c))
+                .to_owned()
+        };
+        let options: Vec<String> = help()
+            .lines()
+            .filter(|l| l.trim_start().starts_with('-'))
+            .flat_map(|l| {
+                l.split([' ', ',', '('])
+                    .filter(|w| w.starts_with('-'))
+                    .map(name)
+            })
+            .collect();
+        assert!(options.len() > 10, "{options:?}");
+        let words: Vec<String> = man
+            .split(|c: char| c.is_whitespace() || ",()".contains(c))
+            .map(name)
+            .collect();
+        for o in options {
+            assert!(words.contains(&o), "dnp.1 lacks {o}");
+        }
+    }
 }

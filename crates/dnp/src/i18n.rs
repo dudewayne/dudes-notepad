@@ -204,7 +204,12 @@ mod tests {
             let src = std::fs::read_to_string(&f).unwrap();
             let mut rest = src.as_str();
             while let Some(i) = rest.find("tr!(") {
+                // A whole word: not the end of include_str!( and the like.
+                let word = !rest[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_');
                 rest = &rest[i + 4..];
+                if !word {
+                    continue;
+                }
                 let body = rest.trim_start();
                 // `tr!(` in this file's docs and macro, not a call.
                 let Some(lit) = body.strip_prefix('"') else {

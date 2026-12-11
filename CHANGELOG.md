@@ -13,6 +13,9 @@ All notable changes to dnp are listed here. The format follows
   Settings → Preferences → Language picks another one, applied at once.
   Menus, dialogs, the status bar, messages and printed page headers are
   translated.
+- **Manual page:** `man dnp` describes the options, the main shortcuts,
+  the files dnp keeps and the environment variables it reads. The deb, rpm
+  and Arch packages and `scripts/install.sh` install it.
 
 ## [0.6.0] - 2026-12-11
 

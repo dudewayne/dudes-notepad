@@ -48,6 +48,7 @@ assets = [
     ["../../assets/dnp.desktop", "usr/share/applications/", "644"],
     ["../../assets/dnp.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["../../assets/dnp.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["../../assets/dnp.1", "usr/share/man/man1/", "644"],
     ["../../README.md", "usr/share/doc/dnp/", "644"],
 ]
 
@@ -59,6 +60,7 @@ assets = [
     { source = "../../assets/dnp.desktop", dest = "/usr/share/applications/dnp.desktop", mode = "644" },
     { source = "../../assets/dnp.svg", dest = "/usr/share/icons/hicolor/scalable/apps/dnp.svg", mode = "644" },
     { source = "../../assets/dnp.png", dest = "/usr/share/icons/hicolor/256x256/apps/dnp.png", mode = "644" },
+    { source = "../../assets/dnp.1", dest = "/usr/share/man/man1/dnp.1", mode = "644", doc = true },
     { source = "../../README.md", dest = "/usr/share/doc/dnp/README.md", mode = "644", doc = true },
     { source = "../../LICENSE", dest = "/usr/share/licenses/dnp/LICENSE", mode = "644" },
 ]

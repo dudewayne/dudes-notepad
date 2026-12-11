@@ -1,0 +1,263 @@
+.\" Manual page for dnp, Dude's Notepad.
+.\" View it from the source tree with: man ./assets/dnp.1
+.TH DNP 1 2026-12-11 dnp "User Commands"
+.SH NAME
+dnp \- fast Notepad++-style text editor that opens huge files instantly
+.SH SYNOPSIS
+.SY dnp
+.RI [ OPTIONS ]
+.RI [ FILE ...]
+.YS
+.SY dnp
+.B \-
+.YS
+.SH DESCRIPTION
+.B dnp
+(Dude's Notepad) is a graphical text editor for Linux in the style of
+Notepad++.
+It opens multi-gigabyte files at once: files are memory-mapped and their
+lines are indexed in the background.
+A very large file is read-only until indexing finishes; the status bar
+shows the progress.
+.PP
+It has tabs, a split view, search and replace with regular expressions,
+find in files, syntax highlighting, code folding, column selection,
+word completion, macros, bookmarks, printing and many text encodings.
+.PP
+.B dnp
+.I FILE
+opens the files as tabs.
+If dnp is already running on the same display, the files open in that
+window instead, which comes to the front, and the command returns at once.
+.BR \-\-line ,
+.BR \-\-column ,
+.B \-\-lang
+and
+.B \-
+work in that case too.
+.PP
+On start dnp reopens the files of the last session, with their cursor
+positions and bookmarks.
+Tabs with unsaved changes come back unsaved, unless that is turned off in
+Settings \(-> Preferences.
+.SH OPTIONS
+.TP
+.BI \-n " N\fR, " \-\-line " N"
+Put the cursor on line
+.IR N ,
+counted from 1.
+Also written
+.BI \-n N\c
+, as in Notepad++.
+.TP
+.BI \-c " N\fR, " \-\-column " N"
+Put the cursor on column
+.I N
+(a character, counted from 1) of that line.
+Without
+.BR \-\-line ,
+the first line.
+Also written
+.BI \-c N\c
+\&.
+.TP
+.BI \-l " NAME\fR, " \-\-lang " NAME"
+Highlight the opened files as language
+.IR NAME :
+a language name or file extension such as
+.BR rust ,
+.BR rs ,
+.B py
+or
+.BR c++ ,
+or
+.B plain
+for no highlighting.
+.B dnp \-\-help
+lists the languages.
+Also written
+.BI \-l NAME\c
+\&.
+.TP
+.B \-
+Read standard input into a new, unsaved tab.
+.TP
+.BR \-\-new\-instance " (also " \-multiInst )
+Open a separate window rather than handing the files to the running one.
+.TP
+.BR \-\-no\-session " (also " \-nosession )
+Start without the files of the last session, and leave the saved session
+as it is for the next start.
+Unsaved changes are asked about on exit.
+.TP
+.BR \-h ", " \-\-help
+Show the options and the language names, then exit.
+.TP
+.BR \-V ", " \-\-version
+Show the version, then exit.
+.TP
+.B \-\-
+End the options: every later argument is a file name, even one that starts
+with
+.BR \- .
+.PP
+Long options take their value as the next argument or after
+.BR = ,
+as in
+.BR \-\-line=42 .
+.SH KEYS
+The menus show every command and its shortcut.
+The most used ones:
+.TP 22
+.B Ctrl+N\fR, \fBCtrl+O\fR, \fBCtrl+W
+New, open, close tab
+.TP
+.B Ctrl+S\fR, \fBCtrl+Shift+S
+Save, save as
+.TP
+.B Ctrl+P
+Print
+.TP
+.B Ctrl+Tab\fR, \fBCtrl+Shift+Tab
+Next, previous tab
+.TP
+.B Ctrl+Z\fR, \fBCtrl+Y
+Undo, redo (also
+.BR Ctrl+Shift+Z )
+.TP
+.B Ctrl+D
+Duplicate line
+.TP
+.B Ctrl+Shift+Up\fR/\fBDown
+Move lines up, down
+.TP
+.B Ctrl+Shift+L
+Delete lines
+.TP
+.B Ctrl+Q
+Toggle comment
+.TP
+.B Ctrl+F\fR, \fBCtrl+H
+Find, replace
+.TP
+.B Ctrl+Shift+F
+Find in files
+.TP
+.B F3\fR, \fBShift+F3
+Find next, previous
+.TP
+.B Ctrl+G
+Go to line
+.TP
+.B Ctrl+F2
+Toggle a bookmark
+.TP
+.B F2\fR, \fBShift+F2
+Next, previous bookmark
+.TP
+.B Alt+Z
+Word wrap on or off
+.TP
+.B Alt+0\fR, \fBAlt+Shift+0
+Fold all, unfold all
+.TP
+.B Ctrl+Alt+F
+Fold the block at the cursor
+.RB ( Ctrl+Alt+Shift+F
+unfolds it)
+.TP
+.B Ctrl+Space
+Show words that complete the one being typed
+.TP
+.B Alt+drag\fR, \fBAlt+Shift+arrows
+Column (rectangular) selection
+.TP
+.B Ctrl+Shift+R
+Start or stop recording a macro
+.TP
+.B Ctrl+Shift+P
+Play the macro back
+.TP
+.B Ctrl+Plus\fR, \fBCtrl+Minus\fR, \fBCtrl+0
+Zoom in, out, back to 100%
+.TP
+.B Esc
+Close the window or dialog in use
+.SH FILES
+.TP
+.I $XDG_DATA_HOME/dnp/app.ron
+Settings, the open files with their cursor, scroll position and bookmarks,
+recent files, window size and the last macro.
+.I $XDG_DATA_HOME
+defaults to
+.IR ~/.local/share .
+.TP
+.I $XDG_DATA_HOME/dnp/backup/
+The unsaved text of open tabs.
+After a crash, the next start restores it.
+.TP
+.I $XDG_RUNTIME_DIR/dnp\-*.sock
+The socket a running dnp takes files on, one for each display.
+.SH ENVIRONMENT
+.TP
+.BR LANGUAGE ", " LC_ALL ", " LC_MESSAGES ", " LANG
+Pick the interface language, checked in this order.
+dnp has English, German, French, Spanish, Italian and Portuguese, and uses
+English for any other.
+Settings \(-> Preferences can choose one instead.
+.TP
+.BR WAYLAND_DISPLAY ", " DISPLAY
+The display dnp runs on.
+Files go to a running dnp only on the same display.
+.TP
+.B XDG_DATA_HOME
+Where settings and backups are kept, see
+.BR FILES .
+.TP
+.B XDG_RUNTIME_DIR
+Where the socket is.
+Without it, a private folder in
+.I /tmp
+is used.
+.SH EXIT STATUS
+.TP
+.B 0
+dnp exited normally, or handed the files to a running dnp.
+.TP
+.B 1
+Standard input could not be read, or the window could not be opened.
+.TP
+.B 2
+The command line was wrong.
+.SH EXAMPLES
+Open a file with the cursor on line 120, column 8:
+.PP
+.RS
+.EX
+dnp \-n120 \-c8 src/main.rs
+.EE
+.RE
+.PP
+Look through this boot's system log:
+.PP
+.RS
+.EX
+journalctl \-b | dnp \-
+.EE
+.RE
+.PP
+Highlight a file without an extension as shell script:
+.PP
+.RS
+.EX
+dnp \-\-lang sh build
+.EE
+.RE
+.SH NOTES
+File dialogs and printing use the XDG desktop portal when it is running;
+without a print portal, dnp prints with
+.BR lp (1).
+.SH SEE ALSO
+.BR lp (1)
+.PP
+https://github.com/dudewayne/dudes\-notepad

@@ -82,7 +82,7 @@ jobs:
       - name: Collect files for the Arch package
         run: |
           mkdir -p arch
-          cp target/release/dnp assets/dnp.desktop assets/dnp.svg assets/dnp.png \
+          cp target/release/dnp assets/dnp.desktop assets/dnp.svg assets/dnp.png assets/dnp.1 \
             LICENSE README.md packaging/arch/PKGBUILD arch/
 
       - uses: actions/upload-artifact@v4

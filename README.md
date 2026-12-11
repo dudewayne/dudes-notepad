@@ -47,7 +47,8 @@ Fedora 36 and later).
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-The packages add dnp to the applications menu.
+The packages add dnp to the applications menu and install its manual page,
+read with `man dnp`.
 
 ## Build from source
 
@@ -65,8 +66,9 @@ cargo run --release -- path/to/file.txt
 ```
 
 The binary is `target/release/dnp`. To install it for your user, with a
-menu entry and icon in `~/.local/bin`, `~/.local/share/applications` and
-`~/.local/share/icons`:
+menu entry, icon and manual page in `~/.local/bin`,
+`~/.local/share/applications`, `~/.local/share/icons` and
+`~/.local/share/man`:
 
 ```bash
 scripts/install.sh
@@ -105,6 +107,9 @@ journalctl -b | dnp -
 
 Files are editable once line indexing finishes. For a very large file the
 status bar shows the progress.
+
+`man dnp` has the options, the main shortcuts, the files dnp keeps and the
+environment variables it reads. In a source checkout: `man ./assets/dnp.1`.
 
 ## Keyboard shortcuts
 
