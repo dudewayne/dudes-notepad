@@ -16,7 +16,6 @@ After 3 letters, words from the open files and the language's keywords. Tab or E
 Allow more than one dnp window	Mehr als ein dnp-Fenster erlauben
 Also bookmark every line with a match	Auch jede Zeile mit Treffer mit einem Lesezeichen versehen
 Always reload unmodified files	Unveränderte Dateien immer neu laden
-Appearance	Darstellung
 Auto-detect	Automatisch erkennen
 Back to the theme's colour	Zurück zur Farbe des Designs
 Background	Hintergrund
@@ -47,9 +46,7 @@ Close All	Alle schließen
 Close Others	Andere schließen
 Close results	Ergebnisse schließen
 Close to the Right	Rechts davon schließen
-Colors (Dark Light theme)	Farben (Design Dark Light)
-Colors (dark theme)	Farben (dunkles Design)
-Colors (light theme)	Farben (helles Design)
+Colors	Farben
 Column Selection Mode	Spaltenauswahlmodus
 Column selection mode	Spaltenauswahlmodus
 Column selection: Alt+drag, Alt+Shift+arrows	Spaltenauswahl: Alt+Ziehen, Alt+Umschalt+Pfeile
@@ -106,6 +103,10 @@ Fold Current Block	Aktuellen Block einklappen
 Folding	Faltung
 Follow Desktop	Wie der Desktop
 Follow desktop	Wie der Desktop
+For the Dark Light theme.	Für das Design Dark Light.
+For the dark theme.	Für das dunkle Design.
+For the light theme.	Für das helle Design.
+General	Allgemein
 Go	Los
 Go To Line	Gehe zu Zeile
 Go To…	Gehe zu…
@@ -248,11 +249,14 @@ Selection	Auswahl
 Selection too large to copy (limit {n} MiB)	Auswahl zu groß zum Kopieren (Grenze {n} MiB)
 Sent to the default printer (lp)	An den Standarddrucker gesendet (lp)
 Sent to the printer	An den Drucker gesendet
-Settings	Einstellungen
 Show All Characters	Alle Zeichen anzeigen
 Show End of Line	Zeilenende anzeigen
 Show Symbol	Symbole anzeigen
 Show Whitespace and Tab	Leerzeichen und Tabs anzeigen
+Show line endings	Zeilenenden anzeigen
+Show spaces and tabs	Leerzeichen und Tabs anzeigen
+Show the quick search bar	Schnellsuchleiste anzeigen
+Show the toolbar	Werkzeugleiste anzeigen
 Some bytes of {name} are not valid {encoding} and show as �; try Encoding → Reopen with Encoding	Einige Bytes von {name} sind kein gültiges {encoding} und erscheinen als �; versuchen Sie Kodierung → Mit Kodierung neu öffnen
 Sort Lines Ascending	Zeilen aufsteigend sortieren
 Sort Lines Descending	Zeilen absteigend sortieren
@@ -260,7 +264,6 @@ Source code on GitHub	Quellcode auf GitHub
 Space dots, tab arrows and line endings (View → Show Symbol)	Punkte für Leerzeichen, Pfeile für Tabs und Zeilenenden (Ansicht → Symbole anzeigen)
 Spaces as dots, tabs as arrows	Leerzeichen als Punkte, Tabs als Pfeile
 Start Recording	Aufzeichnung starten
-Startup	Start
 Steps to make it happen again:	Schritte, um ihn erneut auszulösen:
 Stop	Abbrechen
 Stop Recording	Aufzeichnung beenden

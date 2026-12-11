@@ -10,7 +10,7 @@ All notable changes to dnp are listed here. The format follows
 
 - **Interface languages:** German, French, Spanish, Italian and
   Portuguese, besides English. dnp follows the desktop's language;
-  Settings → Preferences → Language picks another one, applied at once.
+  Edit → Preferences → General → Language picks another one, applied at once.
   Menus, dialogs, the status bar, messages and printed page headers are
   translated.
 - **Manual page:** `man dnp` describes the options, the main shortcuts,
@@ -24,6 +24,14 @@ All notable changes to dnp are listed here. The format follows
   as a new GitHub issue in the browser, to check and submit there. When
   dnp stops because of an internal error, the next report can include
   the error message.
+
+### Changed
+
+- **Preferences moved to Edit → Preferences (Ctrl+,).** The Settings menu,
+  which held only that entry, is gone.
+- **The Preferences window has pages:** General, Editing, Files and Colors,
+  chosen in a sidebar. It also gained the toolbar, the quick search bar and
+  the whitespace and line ending symbols.
 
 ## [0.6.0] - 2026-12-11
 

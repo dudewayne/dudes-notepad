@@ -146,6 +146,7 @@ report offers to include it.
 | Ctrl+N / Ctrl+O / Ctrl+W | New / open / close tab |
 | Ctrl+S / Ctrl+Shift+S | Save / save as |
 | Ctrl+P | Print |
+| Ctrl+, | Preferences |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut / copy / paste |
@@ -243,8 +244,8 @@ Mouse:
 - **Word completion.** After three letters of a word, a list shows words
   from all open files and the keywords of the file's language. Up and Down
   choose, Tab or Enter takes the word, Esc closes the list; Ctrl+Space
-  shows the list for a shorter start. Turn it off in Settings →
-  Preferences ("Suggest words while typing").
+  shows the list for a shorter start. Turn it off in Edit →
+  Preferences → Editing ("Suggest words while typing").
 - **Macros** record typing, editing keys and clipboard actions, but not
   mouse clicks or searches. Macro → Run a Macro Multiple Times runs one N
   times or to the end of the file. The last macro is kept across restarts.
@@ -337,10 +338,10 @@ Mouse:
 - **Interface languages:** English, German (Deutsch), French (Français),
   Spanish (Español), Italian (Italiano) and Portuguese (Português). dnp
   follows the desktop's language (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`,
-  `LANG`) and falls back to English. Settings → Preferences → Language
+  `LANG`) and falls back to English. Edit → Preferences → General → Language
   picks another one, which applies at once. German menus write shortcuts
   as Notepad++ does there ("Strg+S"). This README keeps the English names.
-- **Colours.** Settings → Preferences → Colors sets the editor's colours:
+- **Colours.** Edit → Preferences → Colors sets the editor's colours:
   - plain text and selected text;
   - background, selection and current line;
   - search matches, marked text and the highlighted word;
@@ -364,16 +365,15 @@ Mouse:
 
 ## Settings and files
 
-Settings → Preferences gathers every setting in one window:
-- theme
-- zoom
-- word wrap
-- smart highlighting
-- column selection mode
-- more than one window
-- keeping unsaved changes on exit
-- reloading changed files
-- editor colours, for each theme
+Edit → Preferences (Ctrl+,) gathers every setting in one window, a page
+at a time:
+
+| Page | Settings |
+|---|---|
+| General | interface language, theme, text zoom, toolbar, quick search bar, more than one window |
+| Editing | word wrap, column selection mode, smart highlighting, word completion, spaces and tabs, line endings |
+| Files | keeping unsaved changes on exit, reloading files changed on disk |
+| Colors | the editor's colours, for each theme |
 
 Changes apply at once.
 

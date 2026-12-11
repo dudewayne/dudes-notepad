@@ -16,7 +16,6 @@ After 3 letters, words from the open files and the language's keywords. Tab or E
 Allow more than one dnp window	Autoriser plusieurs fenêtres dnp
 Also bookmark every line with a match	Poser aussi un signet sur chaque ligne trouvée
 Always reload unmodified files	Toujours recharger les fichiers non modifiés
-Appearance	Apparence
 Auto-detect	Détection automatique
 Back to the theme's colour	Revenir à la couleur du thème
 Background	Arrière-plan
@@ -47,9 +46,7 @@ Close All	Tout fermer
 Close Others	Fermer les autres
 Close results	Fermer les résultats
 Close to the Right	Fermer ceux de droite
-Colors (Dark Light theme)	Couleurs (thème Dark Light)
-Colors (dark theme)	Couleurs (thème sombre)
-Colors (light theme)	Couleurs (thème clair)
+Colors	Couleurs
 Column Selection Mode	Mode sélection en colonne
 Column selection mode	Mode sélection en colonne
 Column selection: Alt+drag, Alt+Shift+arrows	Sélection en colonne : Alt+glisser, Alt+Maj+flèches
@@ -106,6 +103,10 @@ Fold Current Block	Replier le bloc courant
 Folding	Pliage
 Follow Desktop	Suivre le bureau
 Follow desktop	Suivre le bureau
+For the Dark Light theme.	Pour le thème Dark Light.
+For the dark theme.	Pour le thème sombre.
+For the light theme.	Pour le thème clair.
+General	Général
 Go	Aller
 Go To Line	Aller à la ligne
 Go To…	Aller à…
@@ -248,11 +249,14 @@ Selection	Sélection
 Selection too large to copy (limit {n} MiB)	Sélection trop grande pour être copiée (limite {n} Mio)
 Sent to the default printer (lp)	Envoyé à l'imprimante par défaut (lp)
 Sent to the printer	Envoyé à l'imprimante
-Settings	Paramètres
 Show All Characters	Afficher tous les caractères
 Show End of Line	Afficher les fins de ligne
 Show Symbol	Afficher les symboles
 Show Whitespace and Tab	Afficher les espaces et tabulations
+Show line endings	Afficher les fins de ligne
+Show spaces and tabs	Afficher les espaces et tabulations
+Show the quick search bar	Afficher la barre de recherche rapide
+Show the toolbar	Afficher la barre d'outils
 Some bytes of {name} are not valid {encoding} and show as �; try Encoding → Reopen with Encoding	Certains octets de {name} ne sont pas du {encoding} valide et s'affichent en � ; essayez Encodage → Rouvrir avec l'encodage
 Sort Lines Ascending	Trier les lignes par ordre croissant
 Sort Lines Descending	Trier les lignes par ordre décroissant
@@ -260,7 +264,6 @@ Source code on GitHub	Code source sur GitHub
 Space dots, tab arrows and line endings (View → Show Symbol)	Points d'espace, flèches de tabulation et fins de ligne (Affichage → Afficher les symboles)
 Spaces as dots, tabs as arrows	Espaces en points, tabulations en flèches
 Start Recording	Démarrer l'enregistrement
-Startup	Démarrage
 Steps to make it happen again:	Étapes pour le reproduire :
 Stop	Arrêter
 Stop Recording	Arrêter l'enregistrement

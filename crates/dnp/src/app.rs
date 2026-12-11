@@ -222,8 +222,10 @@ pub struct DnpApp {
     last_backup: Instant,
     /// The desktop's light/dark preference, for ThemeChoice::System.
     system_theme: crate::appearance::SystemTheme,
-    /// Settings → Preferences is showing.
+    /// Edit → Preferences is showing.
     prefs_open: bool,
+    /// The page Preferences shows (kept while dnp runs).
+    prefs_page: prefs::Page,
     /// Help → About is showing.
     about_open: bool,
     /// Help → Report a Bug is showing.
@@ -286,6 +288,7 @@ impl DnpApp {
             last_backup: Instant::now(),
             system_theme: crate::appearance::SystemTheme::watch(cc.egui_ctx.clone()),
             prefs_open: false,
+            prefs_page: prefs::Page::default(),
             about_open: false,
             report: None,
             renderer: cc.wgpu_render_state.as_ref().map(|s| {
@@ -1146,6 +1149,9 @@ impl DnpApp {
         if pressed(cmd(Key::N)) {
             self.push_tab(Document::new_empty());
         }
+        if pressed(cmd(Key::Comma)) {
+            self.open_preferences();
+        }
         // With Alt, Ctrl+F folds (in the editor): egui would match it here.
         let alt = ui.input(|i| i.modifiers.alt);
         if !alt && pressed(cmd_shift(Key::F)) {
@@ -1327,6 +1333,10 @@ impl DnpApp {
                 ui.label(RichText::new(tr!("Cut / Copy / Paste: Ctrl+X / C / V")).weak());
                 ui.label(RichText::new(tr!("Duplicate line: Ctrl+D")).weak());
                 ui.label(RichText::new(tr!("Column selection: Alt+drag, Alt+Shift+arrows")).weak());
+                ui.separator();
+                if item(ui, tr!("Preferences…"), "Ctrl+,") {
+                    self.open_preferences();
+                }
             });
             ui.menu_button(tr!("Search"), |ui| {
                 if item(ui, tr!("Find…"), "Ctrl+F") {
@@ -1477,12 +1487,6 @@ impl DnpApp {
                 ui.separator();
                 for l in &dnp_syntax::LANGS {
                     pick(ui, LangChoice::Fixed(l), l.name);
-                }
-            });
-            ui.menu_button(tr!("Settings"), |ui| {
-                if ui.button(tr!("Preferences…")).clicked() {
-                    self.prefs_open = true;
-                    self.esc_window = Some(ToolWindow::Prefs);
                 }
             });
             ui.menu_button(tr!("Help"), |ui| {

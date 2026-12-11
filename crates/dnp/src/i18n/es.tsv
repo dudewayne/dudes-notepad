@@ -16,7 +16,6 @@ After 3 letters, words from the open files and the language's keywords. Tab or E
 Allow more than one dnp window	Permitir más de una ventana de dnp
 Also bookmark every line with a match	Marcar también cada línea con coincidencias
 Always reload unmodified files	Recargar siempre los archivos sin cambios
-Appearance	Apariencia
 Auto-detect	Detectar automáticamente
 Back to the theme's colour	Volver al color del tema
 Background	Fondo
@@ -47,9 +46,7 @@ Close All	Cerrar todo
 Close Others	Cerrar los demás
 Close results	Cerrar resultados
 Close to the Right	Cerrar los de la derecha
-Colors (Dark Light theme)	Colores (tema Dark Light)
-Colors (dark theme)	Colores (tema oscuro)
-Colors (light theme)	Colores (tema claro)
+Colors	Colores
 Column Selection Mode	Modo de selección en columna
 Column selection mode	Modo de selección en columna
 Column selection: Alt+drag, Alt+Shift+arrows	Selección en columna: Alt+arrastrar, Alt+Mayús+flechas
@@ -106,6 +103,10 @@ Fold Current Block	Plegar el bloque actual
 Folding	Plegado
 Follow Desktop	Seguir el escritorio
 Follow desktop	Seguir el escritorio
+For the Dark Light theme.	Para el tema Dark Light.
+For the dark theme.	Para el tema oscuro.
+For the light theme.	Para el tema claro.
+General	General
 Go	Ir
 Go To Line	Ir a la línea
 Go To…	Ir a…
@@ -248,11 +249,14 @@ Selection	Selección
 Selection too large to copy (limit {n} MiB)	Selección demasiado grande para copiar (límite {n} MiB)
 Sent to the default printer (lp)	Enviado a la impresora predeterminada (lp)
 Sent to the printer	Enviado a la impresora
-Settings	Configuración
 Show All Characters	Mostrar todos los caracteres
 Show End of Line	Mostrar fin de línea
 Show Symbol	Mostrar símbolos
 Show Whitespace and Tab	Mostrar espacios y tabulaciones
+Show line endings	Mostrar los finales de línea
+Show spaces and tabs	Mostrar espacios y tabulaciones
+Show the quick search bar	Mostrar la barra de búsqueda rápida
+Show the toolbar	Mostrar la barra de herramientas
 Some bytes of {name} are not valid {encoding} and show as �; try Encoding → Reopen with Encoding	Algunos bytes de {name} no son {encoding} válido y se muestran como �; pruebe Codificación → Reabrir con la codificación
 Sort Lines Ascending	Ordenar líneas ascendente
 Sort Lines Descending	Ordenar líneas descendente
@@ -260,7 +264,6 @@ Source code on GitHub	Código fuente en GitHub
 Space dots, tab arrows and line endings (View → Show Symbol)	Puntos de espacio, flechas de tabulación y finales de línea (Vista → Mostrar símbolos)
 Spaces as dots, tabs as arrows	Espacios como puntos, tabulaciones como flechas
 Start Recording	Iniciar grabación
-Startup	Inicio
 Steps to make it happen again:	Pasos para reproducirlo:
 Stop	Detener
 Stop Recording	Detener grabación
