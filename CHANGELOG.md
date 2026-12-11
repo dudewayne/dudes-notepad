@@ -8,6 +8,10 @@ All notable changes to dnp are listed here. The format follows
 
 ### Added
 
+- **Show whitespace and line endings.** View → Show Symbol has Show
+  Whitespace and Tab (spaces as dots, tabs as arrows), Show End of Line
+  (`CR` / `LF` marks after each line) and Show All Characters, as in
+  Notepad++. The symbols' colour is in Preferences → Colors.
 - **Dark Light theme** (View → Theme and Preferences): dark grey instead of
   near-black, with lighter panels and widgets. Its code colours and its
   highlights (search matches, highlighted word, brackets, bookmarks) are

@@ -30,6 +30,10 @@ pub struct Settings {
     pub show_toolbar: bool,
     /// Long lines wrap at the window edge.
     pub word_wrap: bool,
+    /// Spaces and tabs shown as faint dots and arrows (View → Show Symbol).
+    pub show_whitespace: bool,
+    /// Line endings shown as CR / LF marks (View → Show Symbol).
+    pub show_eol: bool,
     /// Selecting a whole word highlights its other occurrences.
     pub smart_highlight: bool,
     /// The last recorded macro, as RON text: should a newer egui change its
@@ -74,10 +78,11 @@ pub enum ColorItem {
     LineNumber,
     Cursor,
     Bookmark,
+    Symbols,
 }
 
 impl ColorItem {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Text,
         Self::SelectedText,
         Self::Background,
@@ -90,6 +95,7 @@ impl ColorItem {
         Self::LineNumber,
         Self::Cursor,
         Self::Bookmark,
+        Self::Symbols,
     ];
 
     pub fn key(self) -> &'static str {
@@ -106,6 +112,7 @@ impl ColorItem {
             Self::LineNumber => "line_number",
             Self::Cursor => "cursor",
             Self::Bookmark => "bookmark",
+            Self::Symbols => "symbols",
         }
     }
 
@@ -123,6 +130,7 @@ impl ColorItem {
             Self::LineNumber => "Line numbers",
             Self::Cursor => "Cursor",
             Self::Bookmark => "Bookmarks",
+            Self::Symbols => "Whitespace symbols",
         }
     }
 
@@ -140,6 +148,7 @@ impl ColorItem {
             Self::LineNumber => "Numbers in the gutter (the cursor's line uses the text colour)",
             Self::Cursor => "The text cursor",
             Self::Bookmark => "Bookmark marks in the margin",
+            Self::Symbols => "Space dots, tab arrows and line endings (View → Show Symbol)",
         }
     }
 }
@@ -165,6 +174,8 @@ impl Default for Settings {
             column_mode: false,
             show_toolbar: true,
             word_wrap: false,
+            show_whitespace: false,
+            show_eol: false,
             smart_highlight: true,
             last_macro: String::new(),
             languages: Vec::new(),

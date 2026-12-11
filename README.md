@@ -139,6 +139,10 @@ Mouse:
 - **Word wrap** (View → Word Wrap or Alt+Z) breaks long lines at the window
   edge, after a space where possible. The arrow keys, PageUp/PageDown and
   the wheel move by screen rows. Column selection is off while wrapping.
+- **Show whitespace and line endings** (View → Show Symbol), as in
+  Notepad++: spaces as faint dots, tabs as arrows, and each line's ending
+  as `CR` / `LF` marks, so Windows (`CR LF`) and Unix (`LF`) lines are told
+  apart at a glance. Show All Characters turns both on.
 - **Bookmarks** mark lines in the margin beside the line numbers. They
   move with their lines as you edit and are kept with the session. Search
   → Bookmarks has the commands, including Clear All.
@@ -224,7 +228,8 @@ Mouse:
   - plain text and selected text;
   - background, selection and current line;
   - search matches and the highlighted word;
-  - line numbers, cursor and bookmarks.
+  - line numbers, cursor and bookmarks;
+  - whitespace and line ending symbols.
 
   Each theme keeps its own choices, and each colour has a Reset
   button. Syntax-highlighted code keeps its language colours.

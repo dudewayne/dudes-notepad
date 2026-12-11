@@ -67,6 +67,10 @@ pub struct EditorState {
     pub column_mode: bool,
     /// Wrap long lines at the window edge (set by the app).
     pub word_wrap: bool,
+    /// Show spaces and tabs as dots and arrows (set by the app).
+    pub show_whitespace: bool,
+    /// Show line endings as CR / LF marks (set by the app).
+    pub show_eol: bool,
     /// Wrap width used last frame (for macro playback), if wrapping.
     wrap_width: Option<f32>,
     /// Colours chosen in Preferences for the current theme (set by the app).
@@ -118,6 +122,8 @@ impl Default for EditorState {
             block: None,
             column_mode: false,
             word_wrap: false,
+            show_whitespace: false,
+            show_eol: false,
             wrap_width: None,
             colors: ColorOverrides::new(),
             shade: Shade::default(),
@@ -223,6 +229,8 @@ pub struct Palette {
     /// The cursor while the editor does not have the keyboard.
     pub cursor_unfocused: Color32,
     pub bookmark: Color32,
+    /// Whitespace and line ending symbols.
+    pub symbols: Color32,
     pub gutter: Color32,
 }
 
@@ -288,6 +296,7 @@ impl Palette {
                 [80, 150, 255, 255],
                 [100, 165, 255, 255],
             ),
+            symbols: get(ColorItem::Symbols).unwrap_or(background.lerp_to_gamma(text, 0.4)),
             gutter: background.lerp_to_gamma(text, 0.05),
         }
     }
@@ -307,6 +316,7 @@ impl Palette {
             ColorItem::LineNumber => self.line_number,
             ColorItem::Cursor => self.cursor,
             ColorItem::Bookmark => self.bookmark,
+            ColorItem::Symbols => self.symbols,
         }
     }
 }
@@ -625,6 +635,41 @@ impl Metrics {
         job.append(&text[run_start..], 0.0, format(run_kind));
         job
     }
+}
+
+/// A tab's arrow from `x0` to `x1`, at height `y` (Show Whitespace).
+fn paint_tab_arrow(p: &egui::Painter, x0: f32, x1: f32, y: f32, char_w: f32, color: Color32) {
+    let (a, b) = (x0 + char_w * 0.2, x1 - char_w * 0.2);
+    if b - a < 2.0 {
+        return;
+    }
+    let stroke = Stroke::new(1.0, color);
+    let head = (char_w * 0.3).min(b - a);
+    p.line_segment([pos2(a, y), pos2(b, y)], stroke);
+    p.line_segment([pos2(b - head, y - head), pos2(b, y)], stroke);
+    p.line_segment([pos2(b - head, y + head), pos2(b, y)], stroke);
+}
+
+/// A small inverted box with `label` ("CR" or "LF") from `x`, centred on
+/// height `y`; returns where it ends (Show End of Line).
+fn paint_eol_mark(
+    p: &egui::Painter,
+    label: &str,
+    x: f32,
+    y: f32,
+    font: &FontId,
+    pal: &Palette,
+) -> f32 {
+    let small = FontId::new((font.size * 0.62).max(5.0), font.family.clone());
+    let galley = p.layout_no_wrap(label.to_owned(), small, pal.background);
+    let pad = vec2(2.0, 1.0);
+    let rect = Rect::from_min_size(
+        pos2(x, y - galley.size().y / 2.0 - pad.y),
+        galley.size() + pad * 2.0,
+    );
+    p.rect_filled(rect, 2.0, pal.symbols);
+    p.galley(rect.min + pad, galley, pal.background);
+    rect.right()
 }
 
 /// Colour of a syntax kind in each theme. Dark follows the familiar dark
@@ -1246,6 +1291,39 @@ pub fn show(
                 text_painter
                     .with_clip_rect(r.intersect(text_rect))
                     .galley_with_override_text_color(pos2(text_x, gy), lv.galley.clone(), color);
+            }
+            // View → Show Symbol: dots for spaces, arrows for tabs, and the
+            // line ending after the line's last row.
+            let mid = y + m.row_h / 2.0;
+            if st.show_whitespace {
+                let from = lv.start - lr.start;
+                let to = (row_end - lr.start).min(lr.bytes.len());
+                for (i, &b) in lr.bytes[from.min(to)..to].iter().enumerate() {
+                    let at = lv.start + i;
+                    let (x0, x1) = (text_x + lv.x_of(at), text_x + lv.x_of(at + 1));
+                    match b {
+                        b' ' => {
+                            text_painter.circle_filled(
+                                pos2((x0 + x1) / 2.0, mid),
+                                (m.row_h * 0.07).max(1.0),
+                                pal.symbols,
+                            );
+                        }
+                        b'\t' => paint_tab_arrow(&text_painter, x0, x1, mid, m.char_w, pal.symbols),
+                        _ => {}
+                    }
+                }
+            }
+            if st.show_eol && last {
+                let cr = full.end > full.start && doc.byte_at(full.end - 1) == Some(b'\r');
+                let lf = full.end < doc.len();
+                let mut x = text_x + lv.end_x() + m.char_w * 0.4;
+                for (on, label) in [(cr, "CR"), (lf, "LF")] {
+                    if on {
+                        x = paint_eol_mark(&text_painter, label, x, mid, &m.font, &pal) + 2.0;
+                    }
+                }
+                widest = widest.max(x - text_x);
             }
             if (line, k) == cursor_row {
                 cursor_at = Some(pos2(text_x + lv.x_of(st.cursor), y));

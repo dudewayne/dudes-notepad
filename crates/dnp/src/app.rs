@@ -937,6 +937,18 @@ impl DnpApp {
                 ui.checkbox(&mut self.settings.show_toolbar, "Toolbar");
                 ui.checkbox(&mut self.settings.word_wrap, "Word Wrap   Alt+Z")
                     .on_hover_text("Wrap long lines at the window edge");
+                ui.menu_button("Show Symbol", |ui| {
+                    let s = &mut self.settings;
+                    ui.checkbox(&mut s.show_whitespace, "Show Whitespace and Tab")
+                        .on_hover_text("Spaces as dots, tabs as arrows");
+                    ui.checkbox(&mut s.show_eol, "Show End of Line")
+                        .on_hover_text("Line endings as CR and LF marks");
+                    let mut all = s.show_whitespace && s.show_eol;
+                    if ui.checkbox(&mut all, "Show All Characters").changed() {
+                        s.show_whitespace = all;
+                        s.show_eol = all;
+                    }
+                });
                 ui.separator();
                 if item(ui, "Zoom In", "Ctrl++ / Ctrl+Wheel Up") {
                     self.settings.zoom_by(1);
@@ -1445,6 +1457,8 @@ impl eframe::App for DnpApp {
         tab.view.column_mode = self.settings.column_mode;
         tab.view.smart_highlight = self.settings.smart_highlight;
         tab.view.word_wrap = self.settings.word_wrap;
+        tab.view.show_whitespace = self.settings.show_whitespace;
+        tab.view.show_eol = self.settings.show_eol;
         let shade = crate::appearance::Shade::of(self.settings.theme, ui.visuals().dark_mode);
         tab.view.shade = shade;
         let colors = self.settings.colors_of(shade);
