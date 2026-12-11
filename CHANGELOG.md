@@ -18,6 +18,11 @@ All notable changes to dnp are listed here. The format follows
 
 ### Changed
 
+- **Esc closes the Find and Preferences windows** when you are in them
+  (just opened, or clicked into). After a click into the text, Esc is the
+  editor's again and the window stays. The dialogs (Go To Line, About, Run
+  a Macro, Save changes?) already closed on Esc.
+
 - **Quick search bar** is now an option in the View menu (View → Quick
   Search Bar) and stays on, across restarts too, until turned off. Esc
   goes back to the text without hiding it; × hides it. The Search menu

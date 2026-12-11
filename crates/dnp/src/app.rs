@@ -168,6 +168,11 @@ pub struct DnpApp {
     /// Tabs that Close All (or Close Others / to the Right) still has to
     /// close; unsaved ones are asked about one by one.
     to_close: Vec<TabId>,
+    /// The window Esc closes: the one last opened or clicked into.
+    esc_window: Option<ToolWindow>,
+    /// Where the Find and Preferences windows were drawn (last frame).
+    find_layer: Option<egui::LayerId>,
+    prefs_layer: Option<egui::LayerId>,
     /// `dnp --no-session`: the last session is neither reopened nor
     /// replaced, and unsaved text is not kept (exit asks instead).
     no_session: bool,
@@ -227,6 +232,9 @@ impl DnpApp {
             prompt: None,
             exiting: false,
             to_close: Vec::new(),
+            esc_window: None,
+            find_layer: None,
+            prefs_layer: None,
             no_session,
             // Not a real shade yet: `apply_theme` sets the visuals first time.
             shade: crate::appearance::Shade::Light,
@@ -810,6 +818,51 @@ impl DnpApp {
 
     // ----- UI ----------------------------------------------------------------
 
+    /// Esc closes the Find or Preferences window you are in: the one last
+    /// opened or clicked into. Clicking elsewhere (the text) leaves Esc to
+    /// the editor. Popup dialogs (Go To, Save changes?…) close on Esc
+    /// themselves, so a dialog on top takes it first.
+    fn esc_closes_window(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let pressed_at = ctx.input(|i| {
+            i.pointer
+                .any_pressed()
+                .then(|| i.pointer.interact_pos())
+                .flatten()
+        });
+        if let Some(pos) = pressed_at {
+            let layer = ctx.layer_id_at(pos);
+            self.esc_window = [
+                (ToolWindow::Find, self.find_layer),
+                (ToolWindow::Prefs, self.prefs_layer),
+            ]
+            .into_iter()
+            .find(|&(_, l)| l.is_some() && l == layer)
+            .map(|(w, _)| w);
+        }
+        if ctx.memory(|m| m.top_modal_layer()).is_some() {
+            return;
+        }
+        let open = match self.esc_window {
+            Some(ToolWindow::Find) => self.search.is_open(),
+            Some(ToolWindow::Prefs) => self.prefs_open,
+            None => return,
+        };
+        if !open {
+            self.esc_window = None;
+            return;
+        }
+        if !ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            return;
+        }
+        match self.esc_window.take() {
+            Some(ToolWindow::Find) => self.search.close(),
+            Some(ToolWindow::Prefs) => self.prefs_open = false,
+            None => {}
+        }
+        self.tab().view.focus();
+    }
+
     fn handle_shortcuts(&mut self, ui: &mut egui::Ui) {
         let cmd = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
         let cmd_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
@@ -1105,6 +1158,7 @@ impl DnpApp {
             ui.menu_button("Settings", |ui| {
                 if ui.button("Preferences…").clicked() {
                     self.prefs_open = true;
+                    self.esc_window = Some(ToolWindow::Prefs);
                 }
             });
             ui.menu_button("Help", |ui| {
@@ -1511,6 +1565,7 @@ impl eframe::App for DnpApp {
 
         self.handle_exit(ui);
         self.step_bulk_actions();
+        self.esc_closes_window(ui);
         if self.prompt.is_none() {
             self.handle_shortcuts(ui);
         }
@@ -1731,4 +1786,11 @@ impl TabScroll {
     fn can_right(self) -> bool {
         self.offset < self.max - 0.5
     }
+}
+
+/// The windows Esc can close (see `esc_closes_window`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ToolWindow {
+    Find,
+    Prefs,
 }

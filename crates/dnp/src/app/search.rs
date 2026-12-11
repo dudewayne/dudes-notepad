@@ -193,6 +193,14 @@ impl SearchUi {
         self.running.is_some()
     }
 
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+    }
+
     pub fn open_goto(&mut self) {
         self.goto = Some(String::new());
     }
@@ -229,6 +237,7 @@ impl DnpApp {
         self.search.open = true;
         self.search.panel = panel;
         self.search.focus_query = true;
+        self.esc_window = Some(super::ToolWindow::Find);
     }
 
     pub(super) fn search_action(&mut self, action: Action) {
@@ -569,7 +578,7 @@ impl DnpApp {
         let mut open = true;
         let mut action = None;
         let s = &mut self.search;
-        egui::Window::new("Find")
+        let shown = egui::Window::new("Find")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -698,6 +707,7 @@ impl DnpApp {
                     ui.label(RichText::new(msg).color(color));
                 }
             });
+        self.find_layer = shown.map(|r| r.response.layer_id);
         if !open {
             self.search.open = false;
         }

@@ -14,7 +14,7 @@ impl DnpApp {
         }
         let mut open = true;
         let mut close = false;
-        egui::Window::new("Preferences")
+        let shown = egui::Window::new("Preferences")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -111,6 +111,7 @@ impl DnpApp {
                     |ui| close = ui.button("Close").clicked(),
                 );
             });
+        self.prefs_layer = shown.map(|r| r.response.layer_id);
         if !open || close {
             self.prefs_open = false;
             self.tab().view.focus();

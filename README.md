@@ -124,6 +124,7 @@ status bar shows the progress.
 | Alt+Z | Word wrap on/off |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0, Ctrl+wheel | Zoom in / out / reset |
 | Alt+drag, Alt+Shift+arrows | Column (rectangular) selection |
+| Esc | Close the window or dialog you are in (Find, Preferences, Go To, About…); a question such as "Save changes?" is cancelled |
 | Ctrl+Shift+R / Ctrl+Shift+P | Record a macro (start/stop) / play it back |
 | Ctrl+←/→, Ctrl+Backspace/Delete | Move / delete by word |
 | Home (twice) | First non-blank, then column 0 |
