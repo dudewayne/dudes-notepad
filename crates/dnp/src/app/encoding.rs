@@ -1,6 +1,7 @@
 //! The Encoding menu: reading a file in another encoding, and choosing the
 //! encoding the next save writes.
 
+use crate::i18n::tr;
 use dnp_core::encoding::{CHOICES, TextEncoding};
 use eframe::egui::{self, RichText};
 
@@ -21,13 +22,13 @@ impl DnpApp {
         let i = self.active;
         let doc = &self.tabs[i].doc;
         let current = doc.encoding;
-        ui.label(RichText::new(format!("Saving as {}", current.label())).weak());
+        ui.label(RichText::new(tr!("Saving as {encoding}", encoding = current.label())).weak());
         ui.separator();
 
         let can_reopen = doc.path().is_some() && !doc.is_modified() && doc.is_ready();
         let mut reopen = None;
         ui.add_enabled_ui(can_reopen, |ui| {
-            ui.menu_button("Reopen with Encoding", |ui| {
+            ui.menu_button(tr!("Reopen with Encoding"), |ui| {
                 for (group, names) in CHOICES {
                     ui.menu_button(*group, |ui| {
                         for name in *names {
@@ -42,11 +43,11 @@ impl DnpApp {
                 }
             })
             .response
-            .on_disabled_hover_text("Save or undo your changes first");
+            .on_disabled_hover_text(tr!("Save or undo your changes first"));
         });
 
         let mut convert = None;
-        ui.menu_button("Convert to", |ui| {
+        ui.menu_button(tr!("Convert to"), |ui| {
             for &(name, bom, label) in UNICODE {
                 let e = TextEncoding::by_name(name, bom).expect("known label");
                 if ui.selectable_label(current == e, label).clicked() {
@@ -68,14 +69,19 @@ impl DnpApp {
             }
         })
         .response
-        .on_hover_text("The text stays as it is; the next save writes it in this encoding");
+        .on_hover_text(tr!(
+            "The text stays as it is; the next save writes it in this encoding"
+        ));
 
         if let Some(e) = reopen {
             self.reload_as(i, e);
         }
         if let Some(e) = convert {
             self.tabs[i].doc.encoding = e;
-            self.notify(format!("Saving converts the file to {}", e.label()));
+            self.notify(tr!(
+                "Saving converts the file to {encoding}",
+                encoding = e.label()
+            ));
         }
     }
 
@@ -83,10 +89,10 @@ impl DnpApp {
     pub(super) fn report_decoding(&mut self, i: usize) {
         let doc = &self.tabs[i].doc;
         if doc.decoded_lossy() {
-            let msg = format!(
-                "Some bytes of {} are not valid {} and show as �; try Encoding → Reopen with Encoding",
-                doc.display_name(),
-                doc.file_encoding().encoding.name()
+            let msg = tr!(
+                "Some bytes of {name} are not valid {encoding} and show as �; try Encoding → Reopen with Encoding",
+                name = doc.display_name(),
+                encoding = doc.file_encoding().encoding.name()
             );
             self.notify(msg);
         }

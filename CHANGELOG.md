@@ -6,6 +6,14 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Interface languages:** German, French, Spanish, Italian and
+  Portuguese, besides English. dnp follows the desktop's language;
+  Settings → Preferences → Language picks another one, applied at once.
+  Menus, dialogs, the status bar, messages and printed page headers are
+  translated.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added

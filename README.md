@@ -301,6 +301,12 @@ Mouse:
 
 ### Look and windows
 
+- **Interface languages:** English, German (Deutsch), French (Français),
+  Spanish (Español), Italian (Italiano) and Portuguese (Português). dnp
+  follows the desktop's language (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`,
+  `LANG`) and falls back to English. Settings → Preferences → Language
+  picks another one, which applies at once. German menus write shortcuts
+  as Notepad++ does there ("Strg+S"). This README keeps the English names.
 - **Colours.** Settings → Preferences → Colors sets the editor's colours:
   - plain text and selected text;
   - background, selection and current line;
@@ -438,6 +444,13 @@ The workspace has three crates:
   incremental background parsing, embedded languages, queries per visible
   range.
 - `crates/dnp` is the egui application, the `dnp` executable.
+
+Interface text is written in English in the code, inside `tr!("…")`
+(with named values: `tr!("Saved {name}", name = n)`). The translations are
+in `crates/dnp/src/i18n/<language>.tsv`, one `English<TAB>translation` per
+line. A test fails when a text in the code is missing from a table, when a
+table has a text the code no longer uses, or when a translation drops a
+`{value}`; a new text needs a line in every table.
 
 Before sending a change:
 

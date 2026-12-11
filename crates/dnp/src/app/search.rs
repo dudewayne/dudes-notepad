@@ -5,6 +5,7 @@
 //! it finishes, its result is only applied if the document is still in the
 //! state the search saw (compared by [`StateId`]).
 
+use crate::i18n::tr;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -138,9 +139,14 @@ impl Running {
                 job.fraction()
             }
             Running::ReplaceAll { job, .. } => job.fraction(),
-            Running::Files { job, .. } => return format!("{} files searched…", job.units()),
+            Running::Files { job, .. } => {
+                return tr!("{n} files searched…", n = job.units());
+            }
         };
-        format!("Searching… {:.0}%", frac.unwrap_or(0.0).min(1.0) * 100.0)
+        tr!(
+            "Searching… {percent}%",
+            percent = format!("{:.0}", frac.unwrap_or(0.0).min(1.0) * 100.0)
+        )
     }
 }
 
@@ -250,7 +256,7 @@ impl DnpApp {
             }
             Action::ClearMarks => {
                 self.tab().view.mark = None;
-                return self.search_status("Marks cleared", false);
+                return self.search_status(tr!("Marks cleared"), false);
             }
             Action::PickFolder => {
                 let dir = self.search.dir.clone();
@@ -279,7 +285,7 @@ impl DnpApp {
         let tab = &self.tabs[self.active];
         let (id, state, len, sel) = (tab.id, tab.doc.state(), tab.doc.len(), tab.view.selection());
         if action == Action::ReplaceAll && !tab.doc.is_editable() {
-            return self.search_status("This document is read-only", true);
+            return self.search_status(tr!("This document is read-only"), true);
         }
         let snap = tab.doc.snapshot();
         let wrap = self.search.wrap;
@@ -321,7 +327,7 @@ impl DnpApp {
             Action::FindInFiles => {
                 let dir = PathBuf::from(self.search.dir.trim());
                 if !dir.is_dir() {
-                    return self.search_status("Directory not found", true);
+                    return self.search_status(tr!("Directory not found"), true);
                 }
                 let fq = FilesQuery {
                     dir: dir.clone(),
@@ -379,7 +385,7 @@ impl DnpApp {
                 tab.view.cursor = end;
                 tab.view.anchor = end;
             }
-            None => self.search_status("This document is read-only", true),
+            None => self.search_status(tr!("This document is read-only"), true),
         }
     }
 
@@ -392,39 +398,66 @@ impl DnpApp {
         match run {
             Running::Find { tab, state, job } => match job.poll() {
                 JobStatus::Running => self.search.running = Some(Running::Find { tab, state, job }),
-                JobStatus::Died => self.search_status("Search failed", true),
-                JobStatus::Done(None) => self.search_status(format!("Can't find \"{text}\""), true),
+                JobStatus::Died => self.search_status(tr!("Search failed"), true),
+                JobStatus::Done(None) => {
+                    self.search_status(tr!("Can't find \"{text}\"", text = text), true)
+                }
                 JobStatus::Done(Some(range)) => match self.index_of(tab) {
                     Some(i) if self.tabs[i].doc.state() == state => {
                         self.active = i;
                         self.tabs[i].view.select(range);
                         self.search.status = None;
                     }
-                    Some(_) => self
-                        .search_status("The document changed while searching; search again", true),
+                    Some(_) => self.search_status(
+                        tr!("The document changed while searching; search again"),
+                        true,
+                    ),
                     None => {}
                 },
             },
             Running::Count { job } => match job.poll() {
                 JobStatus::Running => self.search.running = Some(Running::Count { job }),
-                JobStatus::Died => self.search_status("Search failed", true),
+                JobStatus::Died => self.search_status(tr!("Search failed"), true),
                 JobStatus::Done(r) => {
-                    let stopped = if r.complete { "" } else { " (stopped)" };
-                    self.search_status(format!("Count: {} matches{stopped}", r.total), false);
+                    let msg = if r.complete {
+                        tr!("Count: {n} matches", n = r.total)
+                    } else {
+                        tr!("Count: {n} matches (stopped)", n = r.total)
+                    };
+                    self.search_status(msg, false);
                 }
             },
             Running::FindAll { tab, job } => match job.poll() {
                 JobStatus::Running => self.search.running = Some(Running::FindAll { tab, job }),
-                JobStatus::Died => self.search_status("Search failed", true),
+                JobStatus::Died => self.search_status(tr!("Search failed"), true),
                 JobStatus::Done(r) => {
-                    let stopped = if r.complete { "" } else { ", stopped" };
                     let state = self.index_of(tab).map(|i| (tab, self.tabs[i].doc.state()));
                     let name = self
                         .index_of(tab)
                         .map(|i| self.tabs[i].doc.display_name())
                         .unwrap_or_default();
-                    let title = format!("Search \"{text}\" in {name}: {} hits{stopped}", r.total);
-                    self.search_status(format!("{} matches{stopped}", r.total), false);
+                    let (title, msg) = if r.complete {
+                        (
+                            tr!(
+                                "Search \"{text}\" in {name}: {n} hits",
+                                text = text,
+                                name = name,
+                                n = r.total
+                            ),
+                            tr!("{n} matches", n = r.total),
+                        )
+                    } else {
+                        (
+                            tr!(
+                                "Search \"{text}\" in {name}: {n} hits, stopped",
+                                text = text,
+                                name = name,
+                                n = r.total
+                            ),
+                            tr!("{n} matches, stopped", n = r.total),
+                        )
+                    };
+                    self.search_status(msg, false);
                     let hits = r
                         .hits
                         .into_iter()
@@ -448,16 +481,18 @@ impl DnpApp {
                 JobStatus::Running => {
                     self.search.running = Some(Running::ReplaceAll { tab, state, job })
                 }
-                JobStatus::Died => self.search_status("Replace All failed", true),
+                JobStatus::Died => self.search_status(tr!("Replace All failed"), true),
                 JobStatus::Done(None) => {
-                    self.search_status("Replace All stopped; nothing was replaced", true)
+                    self.search_status(tr!("Replace All stopped; nothing was replaced"), true)
                 }
                 JobStatus::Done(Some(plan)) => {
                     let Some(i) = self.index_of(tab) else { return };
                     match self.tabs[i].doc.replace_ranges(state, &plan) {
-                        Some(n) => self.search_status(format!("Replaced {n} occurrences"), false),
+                        Some(n) => {
+                            self.search_status(tr!("Replaced {n} occurrences", n = n), false)
+                        }
                         None => self.search_status(
-                            "The document changed during Replace All; nothing was replaced",
+                            tr!("The document changed during Replace All; nothing was replaced"),
                             true,
                         ),
                     }
@@ -477,12 +512,14 @@ impl DnpApp {
                         job,
                     })
                 }
-                JobStatus::Died => self.search_status("Mark All failed", true),
+                JobStatus::Died => self.search_status(tr!("Mark All failed"), true),
                 JobStatus::Done(r) => {
-                    let stopped = if r.complete { "" } else { " (stopped)" };
                     let n = r.total;
-                    let what = if n == 1 { "match" } else { "matches" };
-                    let mut msg = format!("Marked {n} {what}{stopped}");
+                    let mut msg = match (n, r.complete) {
+                        (1, true) => tr!("Marked 1 match").to_owned(),
+                        (_, true) => tr!("Marked {n} matches", n = n),
+                        (_, false) => tr!("Marked {n} matches (stopped)", n = n),
+                    };
                     if bookmark && let Some(i) = self.index_of(tab) {
                         let doc = &mut self.tabs[i].doc;
                         if doc.state() == state {
@@ -490,13 +527,13 @@ impl DnpApp {
                             lines.extend(r.hits.iter().map(|h| doc.line_of_offset(h.start)));
                             doc.set_bookmarks(lines);
                             if r.hits.len() < n {
-                                msg += &format!(
-                                    "; bookmarked the lines of the first {}",
-                                    r.hits.len()
+                                msg += &tr!(
+                                    "; bookmarked the lines of the first {n}",
+                                    n = r.hits.len()
                                 );
                             }
                         } else {
-                            msg += "; the document changed, so no lines were bookmarked";
+                            msg += tr!("; the document changed, so no lines were bookmarked");
                         }
                     }
                     self.search_status(msg, false);
@@ -504,13 +541,23 @@ impl DnpApp {
             },
             Running::Files { dir, job } => match job.poll() {
                 JobStatus::Running => self.search.running = Some(Running::Files { dir, job }),
-                JobStatus::Died => self.search_status("Find in Files failed", true),
+                JobStatus::Died => self.search_status(tr!("Find in Files failed"), true),
                 JobStatus::Done(r) => {
-                    let stopped = if r.complete { "" } else { ", stopped" };
-                    let summary = format!(
-                        "{} hits in {} files ({} searched{stopped})",
-                        r.total, r.files_matched, r.files_searched
-                    );
+                    let summary = if r.complete {
+                        tr!(
+                            "{n} hits in {files} files ({searched} searched)",
+                            n = r.total,
+                            files = r.files_matched,
+                            searched = r.files_searched
+                        )
+                    } else {
+                        tr!(
+                            "{n} hits in {files} files ({searched} searched, stopped)",
+                            n = r.total,
+                            files = r.files_matched,
+                            searched = r.files_searched
+                        )
+                    };
                     self.search_status(summary.clone(), false);
                     let hits = r
                         .hits
@@ -522,7 +569,12 @@ impl DnpApp {
                             preview: h.preview,
                         })
                         .collect();
-                    let title = format!("Find \"{text}\" in {}: {summary}", dir.display());
+                    let title = tr!(
+                        "Find \"{text}\" in {dir}: {summary}",
+                        text = text,
+                        dir = dir.display(),
+                        summary = summary
+                    );
                     self.search.results = Some(Results {
                         title,
                         base: Some(dir),
@@ -559,7 +611,7 @@ impl DnpApp {
                         .view
                         .select(range.start.min(len)..range.end.min(len));
                 }
-                None => self.notify("That document was closed"),
+                None => self.notify(tr!("That document was closed")),
             },
             Target::File(path) => {
                 if self.open(path) {
@@ -578,17 +630,18 @@ impl DnpApp {
         let mut open = true;
         let mut action = None;
         let s = &mut self.search;
-        let shown = egui::Window::new("Find")
+        let shown = egui::Window::new(tr!("Find"))
+            .id(egui::Id::unique("find-window"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .default_pos([380.0, 120.0])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut s.panel, SearchPanel::Find, "Find");
-                    ui.selectable_value(&mut s.panel, SearchPanel::Replace, "Replace");
-                    ui.selectable_value(&mut s.panel, SearchPanel::Files, "Find in Files");
-                    ui.selectable_value(&mut s.panel, SearchPanel::Mark, "Mark");
+                    ui.selectable_value(&mut s.panel, SearchPanel::Find, tr!("Find"));
+                    ui.selectable_value(&mut s.panel, SearchPanel::Replace, tr!("Replace"));
+                    ui.selectable_value(&mut s.panel, SearchPanel::Files, tr!("Find in Files"));
+                    ui.selectable_value(&mut s.panel, SearchPanel::Mark, tr!("Mark"));
                 });
                 ui.separator();
                 let enter = |r: &egui::Response| {
@@ -603,7 +656,7 @@ impl DnpApp {
                     .num_columns(2)
                     .spacing([8.0, 6.0])
                     .show(ui, |ui| {
-                        ui.label("Find what:");
+                        ui.label(tr!("Find what:"));
                         let r =
                             ui.add(TextEdit::singleline(&mut s.query.text).desired_width(340.0));
                         if std::mem::take(&mut s.focus_query) {
@@ -614,25 +667,25 @@ impl DnpApp {
                         }
                         ui.end_row();
                         if s.panel == SearchPanel::Replace {
-                            ui.label("Replace with:");
+                            ui.label(tr!("Replace with:"));
                             ui.add(TextEdit::singleline(&mut s.replace).desired_width(340.0));
                             ui.end_row();
                         }
                         if s.panel == SearchPanel::Files {
-                            ui.label("Filters:");
+                            ui.label(tr!("Filters:"));
                             let r = ui.add(
                                 TextEdit::singleline(&mut s.filters)
-                                    .hint_text("*.rs *.txt !*.lock")
+                                    .hint_text(tr!("*.rs *.txt !*.lock"))
                                     .desired_width(340.0),
                             );
                             if enter(&r) {
                                 action = Some(Action::FindInFiles);
                             }
                             ui.end_row();
-                            ui.label("Directory:");
+                            ui.label(tr!("Directory:"));
                             ui.horizontal(|ui| {
                                 ui.add(TextEdit::singleline(&mut s.dir).desired_width(306.0));
-                                if ui.button("…").on_hover_text("Choose folder").clicked() {
+                                if ui.button("…").on_hover_text(tr!("Choose folder")).clicked() {
                                     action = Some(Action::PickFolder);
                                 }
                             });
@@ -641,28 +694,31 @@ impl DnpApp {
                     });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut s.query.match_case, "Match case");
-                    ui.checkbox(&mut s.query.whole_word, "Whole word");
+                    ui.checkbox(&mut s.query.match_case, tr!("Match case"));
+                    ui.checkbox(&mut s.query.whole_word, tr!("Whole word"));
                     match s.panel {
                         SearchPanel::Files => {
-                            ui.checkbox(&mut s.hidden, "In hidden folders");
+                            ui.checkbox(&mut s.hidden, tr!("In hidden folders"));
                         }
                         SearchPanel::Mark => {
-                            ui.checkbox(&mut s.mark_bookmark, "Bookmark line")
-                                .on_hover_text("Also bookmark every line with a match");
+                            ui.checkbox(&mut s.mark_bookmark, tr!("Bookmark line"))
+                                .on_hover_text(tr!("Also bookmark every line with a match"));
                         }
                         SearchPanel::Find | SearchPanel::Replace => {
-                            ui.checkbox(&mut s.wrap, "Wrap around");
+                            ui.checkbox(&mut s.wrap, tr!("Wrap around"));
                         }
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Mode:");
-                    ui.radio_value(&mut s.query.mode, Mode::Normal, "Normal");
-                    ui.radio_value(&mut s.query.mode, Mode::Extended, "Extended")
+                    ui.label(tr!("Mode:"));
+                    ui.radio_value(&mut s.query.mode, Mode::Normal, tr!("Normal"));
+                    ui.radio_value(&mut s.query.mode, Mode::Extended, tr!("Extended"))
                         .on_hover_text(r"\n \r \t \0 \\ \xHH");
-                    ui.radio_value(&mut s.query.mode, Mode::Regex, "Regular expression")
-                        .on_hover_text("Rust regex syntax; replace with $1 or \\1, \\n, \\t");
+                    ui.radio_value(&mut s.query.mode, Mode::Regex, tr!("Regular expression"))
+                        .on_hover_text(format!(
+                            "{} $1, \\1, \\n, \\t",
+                            tr!("Rust regex syntax; in the replacement:")
+                        ));
                 });
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -673,20 +729,20 @@ impl DnpApp {
                     };
                     match s.panel {
                         SearchPanel::Find => {
-                            button(ui, "Find Next", Action::FindNext);
-                            button(ui, "Find Previous", Action::FindPrev);
-                            button(ui, "Count", Action::Count);
-                            button(ui, "Find All", Action::FindAll);
+                            button(ui, tr!("Find Next"), Action::FindNext);
+                            button(ui, tr!("Find Previous"), Action::FindPrev);
+                            button(ui, tr!("Count"), Action::Count);
+                            button(ui, tr!("Find All"), Action::FindAll);
                         }
                         SearchPanel::Replace => {
-                            button(ui, "Find Next", Action::FindNext);
-                            button(ui, "Replace", Action::Replace);
-                            button(ui, "Replace All", Action::ReplaceAll);
+                            button(ui, tr!("Find Next"), Action::FindNext);
+                            button(ui, tr!("Replace"), Action::Replace);
+                            button(ui, tr!("Replace All"), Action::ReplaceAll);
                         }
-                        SearchPanel::Files => button(ui, "Find All", Action::FindInFiles),
+                        SearchPanel::Files => button(ui, tr!("Find All"), Action::FindInFiles),
                         SearchPanel::Mark => {
-                            button(ui, "Mark All", Action::MarkAll);
-                            button(ui, "Clear All Marks", Action::ClearMarks);
+                            button(ui, tr!("Mark All"), Action::MarkAll);
+                            button(ui, tr!("Clear All Marks"), Action::ClearMarks);
                         }
                     }
                 });
@@ -694,7 +750,7 @@ impl DnpApp {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label(run.progress_text());
-                        if ui.button("Stop").clicked() {
+                        if ui.button(tr!("Stop")).clicked() {
                             action = Some(Action::Stop);
                         }
                     });
@@ -737,13 +793,14 @@ impl DnpApp {
                     ui.label(RichText::new(&res.title).strong());
                     if outdated {
                         ui.label(
-                            RichText::new("(document changed since; results may be off)").weak(),
+                            RichText::new(tr!("(document changed since; results may be off)"))
+                                .weak(),
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .small_button("×")
-                            .on_hover_text("Close results")
+                            .on_hover_text(tr!("Close results"))
                             .clicked()
                         {
                             close = true;
@@ -774,9 +831,9 @@ impl DnpApp {
                                         let bytes = doc.line_bytes(line, 300).unwrap_or_default();
                                         let preview =
                                             String::from_utf8_lossy(&bytes).replace('\t', "    ");
-                                        format!("Line {}: {preview}", line + 1)
+                                        tr!("Line {n}: {preview}", n = line + 1, preview = preview)
                                     }
-                                    None => "(document closed)".to_owned(),
+                                    None => tr!("(document closed)").to_owned(),
                                 },
                             };
                             let r = ui.selectable_label(
@@ -805,8 +862,8 @@ impl DnpApp {
         let lines = tab.doc.line_count();
         let mut go = false;
         let modal = egui::Modal::new(egui::Id::unique("goto-line")).show(ctx, |ui| {
-            ui.heading("Go To Line");
-            ui.label(format!("Line number (1 – {lines}):"));
+            ui.heading(tr!("Go To Line"));
+            ui.label(tr!("Line number (1 – {lines}):", lines = lines));
             let r = ui.add(TextEdit::singleline(text).desired_width(160.0));
             // A single-line field gives up focus on Enter.
             go = (r.lost_focus() || r.has_focus()) && ui.input(|i| i.key_pressed(Key::Enter));
@@ -814,8 +871,8 @@ impl DnpApp {
                 r.request_focus();
             }
             ui.horizontal(|ui| {
-                go |= ui.button("Go").clicked();
-                if ui.button("Cancel").clicked() {
+                go |= ui.button(tr!("Go")).clicked();
+                if ui.button(tr!("Cancel")).clicked() {
                     ui.close();
                 }
             });

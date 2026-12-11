@@ -5,6 +5,7 @@
 //! exact for files with hundreds of millions of lines. Each frame only the
 //! visible lines are read from the document, laid out and painted.
 
+use crate::i18n::tr;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -1723,25 +1724,28 @@ fn context_menu(
     let has_sel = st.block.is_some() || !st.selection().is_empty();
     let editable = doc.is_editable();
     let entry = |ui: &mut Ui, label: &str, shortcut: &str, enabled: bool| {
-        ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut))
-            .clicked()
+        ui.add_enabled(
+            enabled,
+            egui::Button::new(label).shortcut_text(crate::i18n::keys(shortcut)),
+        )
+        .clicked()
     };
     let mut event = None;
-    if entry(ui, "Undo", "Ctrl+Z", editable) {
+    if entry(ui, tr!("Undo"), "Ctrl+Z", editable) {
         event = Some(key(Key::Z, Modifiers::COMMAND));
     }
-    if entry(ui, "Redo", "Ctrl+Y", editable) {
+    if entry(ui, tr!("Redo"), "Ctrl+Y", editable) {
         event = Some(key(Key::Y, Modifiers::COMMAND));
     }
     ui.separator();
-    if entry(ui, "Cut", "Ctrl+X", has_sel && editable) {
+    if entry(ui, tr!("Cut"), "Ctrl+X", has_sel && editable) {
         event = Some(Event::Cut);
     }
-    if entry(ui, "Copy", "Ctrl+C", has_sel) {
+    if entry(ui, tr!("Copy"), "Ctrl+C", has_sel) {
         event = Some(Event::Copy);
     }
     let mut clicked = false;
-    if entry(ui, "Paste", "Ctrl+V", editable) {
+    if entry(ui, tr!("Paste"), "Ctrl+V", editable) {
         // The clipboard arrives as a Paste event on the next frame.
         ui.ctx()
             .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
@@ -1749,11 +1753,11 @@ fn context_menu(
         st.paste_requested = Some(ui.ctx().cumulative_pass_nr());
         clicked = true;
     }
-    if entry(ui, "Delete", "Del", has_sel && editable) {
+    if entry(ui, tr!("Delete"), "Del", has_sel && editable) {
         event = Some(key(Key::Delete, Modifiers::NONE));
     }
     ui.separator();
-    if entry(ui, "Select All", "Ctrl+A", true) {
+    if entry(ui, tr!("Select All"), "Ctrl+A", true) {
         st.block = None;
         st.anchor = 0;
         st.cursor = doc.len();
@@ -2076,12 +2080,12 @@ fn insert(doc: &mut Document, st: &mut EditorState, text: &[u8]) -> bool {
 
 fn refuse(doc: &Document, st: &mut EditorState) {
     st.notice = Some(if doc.is_ready() {
-        format!(
-            "Read-only: editing {} files is not supported yet",
-            doc.encoding.label()
+        tr!(
+            "Read-only: editing {encoding} files is not supported yet",
+            encoding = doc.encoding.label()
         )
     } else {
-        "Read-only until line indexing finishes".to_owned()
+        tr!("Read-only until line indexing finishes").to_owned()
     });
 }
 
@@ -2225,7 +2229,11 @@ fn draw_popup(ui: &Ui, m: &Metrics, pal: &Palette, pop: &mut Popup, at: Pos2) ->
                         }
                     }
                     if pop.items.len() > POPUP_ROWS {
-                        ui.weak(format!("{} of {}", pop.sel + 1, pop.items.len()));
+                        ui.weak(tr!(
+                            "{n} of {total}",
+                            n = pop.sel + 1,
+                            total = pop.items.len()
+                        ));
                     }
                 });
         });
@@ -2327,7 +2335,8 @@ fn line_key(st: &mut EditorState, key: Key, mods: Modifiers) -> Option<Option<Li
             Some(c) => LineOp::ToggleComment(c),
             None => {
                 st.notice = Some(
-                    "No comment syntax for this language (pick one in the Language menu)".into(),
+                    tr!("No comment syntax for this language (pick one in the Language menu)")
+                        .into(),
                 );
                 return Some(None);
             }
@@ -2348,9 +2357,9 @@ pub fn line_command(doc: &mut Document, st: &mut EditorState, op: LineOp) {
         Outcome::Unchanged => {}
         Outcome::NotEditable => refuse(doc, st),
         Outcome::TooLarge => {
-            st.notice = Some(format!(
-                "Too much text for a line command (limit {} MiB)",
-                lines::MAX_BYTES >> 20
+            st.notice = Some(tr!(
+                "Too much text for a line command (limit {n} MiB)",
+                n = lines::MAX_BYTES >> 20
             ));
         }
     }
@@ -2377,9 +2386,9 @@ fn copy(ui: &Ui, doc: &Document, st: &mut EditorState) -> bool {
         return false;
     }
     if sel.len() > MAX_COPY_BYTES {
-        st.notice = Some(format!(
-            "Selection too large to copy (limit {} MiB)",
-            MAX_COPY_BYTES >> 20
+        st.notice = Some(tr!(
+            "Selection too large to copy (limit {n} MiB)",
+            n = MAX_COPY_BYTES >> 20
         ));
         return false;
     }

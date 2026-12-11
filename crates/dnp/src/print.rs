@@ -2,6 +2,7 @@
 //! dialog (the xdg print portal) sends to the printer chosen there. Without
 //! the portal, the PDF goes to the default printer through CUPS `lp`.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -136,7 +137,7 @@ pub fn make_pdf(
     let mut streams = Vec::with_capacity(count);
     for (p, page_rows) in pages.iter().enumerate() {
         let mut s = String::new();
-        let page_label: Vec<u16> = format!("Page {} of {count}", p + 1)
+        let page_label: Vec<u16> = tr!("Page {n} of {count}", n = p + 1, count = count)
             .chars()
             .map(&mut glyph)
             .collect();
@@ -378,9 +379,13 @@ pub fn print(snap: Snapshot, title: &str) -> String {
         Ok(msg) => msg,
         Err(PortalError::Missing(why)) => match lp_print(&snap, title, &cancel) {
             Ok(msg) => msg,
-            Err(e) => format!("Cannot print: no print dialog ({why}), and {e}"),
+            Err(e) => tr!(
+                "Cannot print: no print dialog ({why}), and {error}",
+                why = why,
+                error = e
+            ),
         },
-        Err(PortalError::Failed(e)) => format!("Printing failed: {e}"),
+        Err(PortalError::Failed(e)) => tr!("Printing failed: {error}", error = e),
     }
 }
 
@@ -416,7 +421,7 @@ fn portal_print(snap: &Snapshot, title: &str, cancel: &AtomicBool) -> Result<Str
     reply.map_err(missing)?;
     let (code, results) = response(responses).map_err(failed)?;
     if code != 0 {
-        return Ok("Printing cancelled".to_owned());
+        return Ok(tr!("Printing cancelled").to_owned());
     }
     let Some(print_token) = results.get("token").and_then(|v| u32::try_from(v).ok()) else {
         return Err(PortalError::Failed(
@@ -429,7 +434,7 @@ fn portal_print(snap: &Snapshot, title: &str, cancel: &AtomicBool) -> Result<Str
         .map_or(Paper::A4, |setup| paper_of(&setup));
 
     let Some(pdf) = make_pdf(snap, title, paper, cancel) else {
-        return Ok("Printing cancelled".to_owned());
+        return Ok(tr!("Printing cancelled").to_owned());
     };
     let mut file = tempfile::tempfile().map_err(|e| PortalError::Failed(e.to_string()))?;
     file.write_all(&pdf)
@@ -450,9 +455,9 @@ fn portal_print(snap: &Snapshot, title: &str, cancel: &AtomicBool) -> Result<Str
     reply.map_err(failed)?;
     let (code, _) = response(responses).map_err(failed)?;
     Ok(match code {
-        0 => "Sent to the printer".to_owned(),
-        1 => "Printing cancelled".to_owned(),
-        _ => "Printing failed".to_owned(),
+        0 => tr!("Sent to the printer").to_owned(),
+        1 => tr!("Printing cancelled").to_owned(),
+        _ => tr!("Printing failed").to_owned(),
     })
 }
 
@@ -521,7 +526,7 @@ fn response(mut it: MessageIterator) -> zbus::Result<(u32, HashMap<String, Owned
 
 /// The default printer, through CUPS.
 fn lp_print(snap: &Snapshot, title: &str, cancel: &AtomicBool) -> Result<String, String> {
-    let pdf = make_pdf(snap, title, Paper::A4, cancel).ok_or("printing was cancelled")?;
+    let pdf = make_pdf(snap, title, Paper::A4, cancel).ok_or(tr!("printing was cancelled"))?;
     let mut file = tempfile::Builder::new()
         .prefix("dnp-print-")
         .suffix(".pdf")
@@ -533,12 +538,12 @@ fn lp_print(snap: &Snapshot, title: &str, cancel: &AtomicBool) -> Result<String,
         .arg(title)
         .arg(file.path())
         .output()
-        .map_err(|e| format!("lp could not run ({e})"))?;
+        .map_err(|e| tr!("lp could not run ({error})", error = e))?;
     if out.status.success() {
-        Ok("Sent to the default printer (lp)".to_owned())
+        Ok(tr!("Sent to the default printer (lp)").to_owned())
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
-        Err(format!("lp failed: {}", err.trim()))
+        Err(tr!("lp failed: {error}", error = err.trim()))
     }
 }
 

@@ -1,5 +1,6 @@
 //! State kept between runs (stored by eframe in ~/.local/share/dnp/).
 
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -40,6 +41,8 @@ pub struct Settings {
     pub smart_highlight: bool,
     /// Typing a word shows words to complete it with.
     pub auto_complete: bool,
+    /// The interface language ("de"); empty: the desktop's.
+    pub ui_language: String,
     /// The last recorded macro, as RON text: should a newer egui change its
     /// event format, only the macro is lost, not the other settings.
     pub last_macro: String,
@@ -125,39 +128,43 @@ impl ColorItem {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Text => "Text",
-            Self::SelectedText => "Selected text",
-            Self::Background => "Background",
-            Self::Selection => "Selection",
-            Self::CurrentLine => "Current line",
-            Self::SearchMatch => "Search matches",
-            Self::Mark => "Marked text",
-            Self::WordMatch => "Highlighted word",
-            Self::BraceMatch => "Matching brackets",
-            Self::BadBrace => "Unmatched bracket",
-            Self::LineNumber => "Line numbers",
-            Self::Cursor => "Cursor",
-            Self::Bookmark => "Bookmarks",
-            Self::Symbols => "Whitespace symbols",
+            Self::Text => tr!("Text"),
+            Self::SelectedText => tr!("Selected text"),
+            Self::Background => tr!("Background"),
+            Self::Selection => tr!("Selection"),
+            Self::CurrentLine => tr!("Current line"),
+            Self::SearchMatch => tr!("Search matches"),
+            Self::Mark => tr!("Marked text"),
+            Self::WordMatch => tr!("Highlighted word"),
+            Self::BraceMatch => tr!("Matching brackets"),
+            Self::BadBrace => tr!("Unmatched bracket"),
+            Self::LineNumber => tr!("Line numbers"),
+            Self::Cursor => tr!("Cursor"),
+            Self::Bookmark => tr!("Bookmarks"),
+            Self::Symbols => tr!("Whitespace symbols"),
         }
     }
 
     pub fn help(self) -> &'static str {
         match self {
-            Self::Text => "Plain text; highlighted code keeps its language colours",
-            Self::SelectedText => "Text inside the selection (by default it keeps its own colour)",
-            Self::Background => "Behind the text; the line number gutter follows it",
-            Self::Selection => "Behind selected text",
-            Self::CurrentLine => "Behind the line with the cursor",
-            Self::SearchMatch => "Behind matches of the Find window's search",
-            Self::Mark => "Behind text marked with Search → Mark (Mark All)",
-            Self::WordMatch => "Behind other occurrences of a selected word",
-            Self::BraceMatch => "Behind the bracket at the cursor and the one it pairs with",
-            Self::BadBrace => "Behind a bracket at the cursor that has no partner",
-            Self::LineNumber => "Numbers in the gutter (the cursor's line uses the text colour)",
-            Self::Cursor => "The text cursor",
-            Self::Bookmark => "Bookmark marks in the margin",
-            Self::Symbols => "Space dots, tab arrows and line endings (View → Show Symbol)",
+            Self::Text => tr!("Plain text; highlighted code keeps its language colours"),
+            Self::SelectedText => {
+                tr!("Text inside the selection (by default it keeps its own colour)")
+            }
+            Self::Background => tr!("Behind the text; the line number gutter follows it"),
+            Self::Selection => tr!("Behind selected text"),
+            Self::CurrentLine => tr!("Behind the line with the cursor"),
+            Self::SearchMatch => tr!("Behind matches of the Find window's search"),
+            Self::Mark => tr!("Behind text marked with Search → Mark (Mark All)"),
+            Self::WordMatch => tr!("Behind other occurrences of a selected word"),
+            Self::BraceMatch => tr!("Behind the bracket at the cursor and the one it pairs with"),
+            Self::BadBrace => tr!("Behind a bracket at the cursor that has no partner"),
+            Self::LineNumber => {
+                tr!("Numbers in the gutter (the cursor's line uses the text colour)")
+            }
+            Self::Cursor => tr!("The text cursor"),
+            Self::Bookmark => tr!("Bookmark marks in the margin"),
+            Self::Symbols => tr!("Space dots, tab arrows and line endings (View → Show Symbol)"),
         }
     }
 }
@@ -188,6 +195,7 @@ impl Default for Settings {
             show_eol: false,
             smart_highlight: true,
             auto_complete: true,
+            ui_language: String::new(),
             last_macro: String::new(),
             languages: Vec::new(),
             ask_to_save_on_exit: false,

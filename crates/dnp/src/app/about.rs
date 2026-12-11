@@ -1,5 +1,6 @@
 //! Help → About dnp.
 
+use crate::i18n::tr;
 use eframe::egui;
 
 use super::DnpApp;
@@ -28,17 +29,27 @@ impl DnpApp {
                 }
                 ui.heading(crate::APP_TITLE);
                 ui.label(
-                    egui::RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).strong(),
+                    egui::RichText::new(tr!(
+                        "Version {version}",
+                        version = env!("CARGO_PKG_VERSION")
+                    ))
+                    .strong(),
                 );
                 ui.add_space(6.0);
-                ui.label(env!("CARGO_PKG_DESCRIPTION"));
+                ui.label(tr!(
+                    "Fast Notepad++-style text editor for Linux that opens huge files instantly"
+                ));
                 ui.add_space(6.0);
-                ui.hyperlink_to("Source code on GitHub", env!("CARGO_PKG_REPOSITORY"));
+                ui.hyperlink_to(tr!("Source code on GitHub"), env!("CARGO_PKG_REPOSITORY"));
                 ui.label(
-                    egui::RichText::new(format!("{} license", env!("CARGO_PKG_LICENSE"))).weak(),
+                    egui::RichText::new(tr!(
+                        "{license} license",
+                        license = env!("CARGO_PKG_LICENSE")
+                    ))
+                    .weak(),
                 );
                 ui.add_space(8.0);
-                close = ui.button("Close").clicked();
+                close = ui.button(tr!("Close")).clicked();
             });
         });
         if close || modal.should_close() {

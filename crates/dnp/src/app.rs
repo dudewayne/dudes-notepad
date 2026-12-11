@@ -4,6 +4,7 @@
 //! worker threads, and file dialogs run on their own thread too. Their
 //! results come back through channels and are picked up each frame.
 
+use crate::i18n::tr;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -128,20 +129,20 @@ impl Tab {
             Some(s) => match s.error() {
                 Some(e) => (
                     s.lang().name.to_owned(),
-                    Some(format!("Highlighting failed: {e}")),
+                    Some(tr!("Highlighting failed: {e}", e = e)),
                 ),
                 None => (s.lang().name.to_owned(), None),
             },
             None => match self.wanted_lang() {
                 Some(l) => (
-                    "Plain text".to_owned(),
-                    Some(format!(
-                        "Not highlighted: {} files are highlighted up to {}",
-                        l.name,
-                        human_size(l.max_size())
+                    tr!("Plain text").to_owned(),
+                    Some(tr!(
+                        "Not highlighted: {lang} files are highlighted up to {size}",
+                        lang = l.name,
+                        size = human_size(l.max_size())
                     )),
                 ),
-                None => ("Plain text".to_owned(), None),
+                None => (tr!("Plain text").to_owned(), None),
             },
         }
     }
@@ -241,6 +242,10 @@ impl DnpApp {
             .storage
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
+        crate::i18n::set(
+            crate::i18n::UiLang::from_code(&settings.ui_language)
+                .unwrap_or_else(crate::i18n::UiLang::of_system),
+        );
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
             tabs: Vec::new(),
@@ -403,9 +408,9 @@ impl DnpApp {
                 tab.view.select(pos..pos);
                 tab.view.focus();
             }
-            None => {
-                self.notify("No bookmarks in this file (Ctrl+F2 or click next to a line number)")
-            }
+            None => self.notify(tr!(
+                "No bookmarks in this file (Ctrl+F2 or click next to a line number)"
+            )),
         }
     }
 
@@ -442,14 +447,14 @@ impl DnpApp {
         let tab = self.tab();
         if tab.doc.path().is_none() {
             tab.untitled = Some(n);
-            tab.doc.set_untitled_name(format!("new {n}"));
+            tab.doc.set_untitled_name(tr!("new {n}", n = n));
         }
     }
 
     fn push_tab(&mut self, mut doc: Document) {
         let untitled = doc.path().is_none().then(|| self.free_untitled_number());
         if let Some(n) = untitled {
-            doc.set_untitled_name(format!("new {n}"));
+            doc.set_untitled_name(tr!("new {n}", n = n));
         }
         self.next_id += 1;
         let lang = doc
@@ -519,7 +524,7 @@ impl DnpApp {
     /// Runs a portal file dialog on its own thread so the UI stays live.
     fn spawn_dialog(&mut self, job: impl FnOnce() -> DialogReply + Send + 'static) -> bool {
         if self.dialog.is_some() {
-            self.notify("A file dialog is already open");
+            self.notify(tr!("A file dialog is already open"));
             return false;
         }
         let (tx, rx) = mpsc::channel();
@@ -589,20 +594,20 @@ impl DnpApp {
     fn print(&mut self) {
         let doc = &self.tabs[self.active].doc;
         if !doc.is_ready() {
-            self.notify("Wait until the file has loaded to print it");
+            self.notify(tr!("Wait until the file has loaded to print it"));
             return;
         }
         if doc.len() > crate::print::MAX_BYTES {
-            self.notify(format!(
-                "Too large to print (over {})",
-                human_size(crate::print::MAX_BYTES)
+            self.notify(tr!(
+                "Too large to print (over {size})",
+                size = human_size(crate::print::MAX_BYTES)
             ));
             return;
         }
         let snap = doc.snapshot();
         let title = doc.display_name();
         if self.spawn_dialog(move || DialogReply::Printed(crate::print::print(snap, &title))) {
-            self.notify("Preparing to print…");
+            self.notify(tr!("Preparing to print…"));
         }
     }
 
@@ -674,7 +679,7 @@ impl DnpApp {
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
                     self.settings.add_recent(&path);
-                    self.notify(format!("Saved {name}"));
+                    self.notify(tr!("Saved {name}", name = name));
                 }
                 Err(e) => {
                     self.cancel_closing();
@@ -1186,69 +1191,69 @@ impl DnpApp {
 
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
         let item = |ui: &mut egui::Ui, label: &str, keys: &str| {
-            ui.add(egui::Button::new(label).shortcut_text(keys))
+            ui.add(egui::Button::new(label).shortcut_text(crate::i18n::keys(keys)))
                 .clicked()
         };
         egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("File", |ui| {
-                if item(ui, "New", "Ctrl+N") {
+            ui.menu_button(tr!("File"), |ui| {
+                if item(ui, tr!("New"), "Ctrl+N") {
                     self.push_tab(Document::new_empty());
                 }
-                if item(ui, "Open…", "Ctrl+O") {
+                if item(ui, tr!("Open…"), "Ctrl+O") {
                     self.open_dialog();
                 }
-                ui.menu_button("Recent Files", |ui| self.recent_menu(ui));
+                ui.menu_button(tr!("Recent Files"), |ui| self.recent_menu(ui));
                 ui.separator();
-                if item(ui, "Save", "Ctrl+S") {
+                if item(ui, tr!("Save"), "Ctrl+S") {
                     self.save(self.active, false);
                 }
-                if item(ui, "Save As…", "Ctrl+Shift+S") {
+                if item(ui, tr!("Save As…"), "Ctrl+Shift+S") {
                     self.save_as(self.active, false);
                 }
-                if ui.button("Save All").clicked() {
+                if ui.button(tr!("Save All")).clicked() {
                     self.save_all();
                 }
                 ui.separator();
-                if item(ui, "Print…", "Ctrl+P") {
+                if item(ui, tr!("Print…"), "Ctrl+P") {
                     self.print();
                 }
                 ui.separator();
-                if item(ui, "Close", "Ctrl+W") {
+                if item(ui, tr!("Close"), "Ctrl+W") {
                     self.request_close(self.active);
                 }
-                if ui.button("Close All").clicked() {
+                if ui.button(tr!("Close All")).clicked() {
                     self.close_all();
                 }
                 let mut keep = !self.settings.ask_to_save_on_exit;
                 if ui
-                    .checkbox(&mut keep, "Keep Unsaved Changes on Exit")
+                    .checkbox(&mut keep, tr!("Keep Unsaved Changes on Exit"))
                     .on_hover_text(
-                        "Exit without asking to save: unsaved tabs come back unsaved on the next start",
+                        tr!("Exit without asking to save: unsaved tabs come back unsaved on the next start"),
                     )
                     .changed()
                 {
                     self.settings.ask_to_save_on_exit = !keep;
                 }
-                if ui.button("Exit").clicked() {
+                if ui.button(tr!("Exit")).clicked() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
-            ui.menu_button("Edit", |ui| {
+            ui.menu_button(tr!("Edit"), |ui| {
                 let tab = &mut self.tabs[self.active];
-                if item(ui, "Undo", "Ctrl+Z") {
+                if item(ui, tr!("Undo"), "Ctrl+Z") {
                     editor::undo(&mut tab.doc, &mut tab.view);
                 }
-                if item(ui, "Redo", "Ctrl+Y") {
+                if item(ui, tr!("Redo"), "Ctrl+Y") {
                     editor::redo(&mut tab.doc, &mut tab.view);
                 }
                 ui.separator();
-                if item(ui, "Select All", "Ctrl+A") {
+                if item(ui, tr!("Select All"), "Ctrl+A") {
                     tab.view.block = None;
                     tab.view.anchor = 0;
                     tab.view.cursor = tab.doc.len();
                 }
-                ui.checkbox(&mut self.settings.column_mode, "Column Selection Mode")
-                    .on_hover_text("Drag and Shift+arrows select columns (otherwise: Alt+drag, Alt+Shift+arrows)");
+                ui.checkbox(&mut self.settings.column_mode, tr!("Column Selection Mode"))
+                    .on_hover_text(tr!("Drag and Shift+arrows select columns (otherwise: Alt+drag, Alt+Shift+arrows)"));
                 ui.separator();
                 let comment = tab.view.comment;
                 let mut line = |ui: &mut egui::Ui, label: &str, keys: &str, op: LineOp| {
@@ -1256,117 +1261,117 @@ impl DnpApp {
                         tab.view.queue_line_command(op);
                     }
                 };
-                line(ui, "Move Line Up", "Ctrl+Shift+Up", LineOp::MoveUp);
-                line(ui, "Move Line Down", "Ctrl+Shift+Down", LineOp::MoveDown);
-                line(ui, "Delete Line", "Ctrl+Shift+L", LineOp::Delete);
+                line(ui, tr!("Move Line Up"), "Ctrl+Shift+Up", LineOp::MoveUp);
+                line(ui, tr!("Move Line Down"), "Ctrl+Shift+Down", LineOp::MoveDown);
+                line(ui, tr!("Delete Line"), "Ctrl+Shift+L", LineOp::Delete);
                 match comment {
-                    Some(c) => line(ui, "Toggle Comment", "Ctrl+Q", LineOp::ToggleComment(c)),
+                    Some(c) => line(ui, tr!("Toggle Comment"), "Ctrl+Q", LineOp::ToggleComment(c)),
                     None => {
                         ui.add_enabled(
                             false,
-                            egui::Button::new("Toggle Comment").shortcut_text("Ctrl+Q"),
+                            egui::Button::new(tr!("Toggle Comment")).shortcut_text(crate::i18n::keys("Ctrl+Q")),
                         )
-                        .on_disabled_hover_text("This language has no comment syntax");
+                        .on_disabled_hover_text(tr!("This language has no comment syntax"));
                     }
                 }
-                line(ui, "Sort Lines Ascending", "", LineOp::SortAscending);
-                line(ui, "Sort Lines Descending", "", LineOp::SortDescending);
-                line(ui, "Trim Trailing Spaces", "", LineOp::TrimTrailing);
+                line(ui, tr!("Sort Lines Ascending"), "", LineOp::SortAscending);
+                line(ui, tr!("Sort Lines Descending"), "", LineOp::SortDescending);
+                line(ui, tr!("Trim Trailing Spaces"), "", LineOp::TrimTrailing);
                 ui.separator();
-                ui.label(RichText::new("Cut / Copy / Paste: Ctrl+X / C / V").weak());
-                ui.label(RichText::new("Duplicate line: Ctrl+D").weak());
-                ui.label(RichText::new("Column selection: Alt+drag, Alt+Shift+arrows").weak());
+                ui.label(RichText::new(tr!("Cut / Copy / Paste: Ctrl+X / C / V")).weak());
+                ui.label(RichText::new(tr!("Duplicate line: Ctrl+D")).weak());
+                ui.label(RichText::new(tr!("Column selection: Alt+drag, Alt+Shift+arrows")).weak());
             });
-            ui.menu_button("Search", |ui| {
-                if item(ui, "Find…", "Ctrl+F") {
+            ui.menu_button(tr!("Search"), |ui| {
+                if item(ui, tr!("Find…"), "Ctrl+F") {
                     self.open_search(SearchPanel::Find);
                 }
-                if item(ui, "Find Next", "F3") {
+                if item(ui, tr!("Find Next"), "F3") {
                     self.search_action(Action::FindNext);
                 }
-                if item(ui, "Find Previous", "Shift+F3") {
+                if item(ui, tr!("Find Previous"), "Shift+F3") {
                     self.search_action(Action::FindPrev);
                 }
-                if item(ui, "Replace…", "Ctrl+H") {
+                if item(ui, tr!("Replace…"), "Ctrl+H") {
                     self.open_search(SearchPanel::Replace);
                 }
-                if item(ui, "Find in Files…", "Ctrl+Shift+F") {
+                if item(ui, tr!("Find in Files…"), "Ctrl+Shift+F") {
                     self.open_search(SearchPanel::Files);
                 }
-                if item(ui, "Quick Search", "Ctrl+Alt+I") {
+                if item(ui, tr!("Quick Search"), "Ctrl+Alt+I") {
                     self.open_quick_search();
                 }
                 ui.separator();
-                if item(ui, "Mark…", "Ctrl+M") {
+                if item(ui, tr!("Mark…"), "Ctrl+M") {
                     self.open_search(SearchPanel::Mark);
                 }
-                if item(ui, "Clear All Marks", "") {
+                if item(ui, tr!("Clear All Marks"), "") {
                     self.search_action(Action::ClearMarks);
                 }
                 ui.separator();
-                if item(ui, "Go To…", "Ctrl+G") {
+                if item(ui, tr!("Go To…"), "Ctrl+G") {
                     self.search.open_goto();
                 }
                 ui.separator();
-                ui.menu_button("Bookmarks", |ui| {
-                    if item(ui, "Toggle Bookmark", "Ctrl+F2") {
+                ui.menu_button(tr!("Bookmarks"), |ui| {
+                    if item(ui, tr!("Toggle Bookmark"), "Ctrl+F2") {
                         self.toggle_bookmark();
                     }
-                    if item(ui, "Next Bookmark", "F2") {
+                    if item(ui, tr!("Next Bookmark"), "F2") {
                         self.jump_to_bookmark(true);
                     }
-                    if item(ui, "Previous Bookmark", "Shift+F2") {
+                    if item(ui, tr!("Previous Bookmark"), "Shift+F2") {
                         self.jump_to_bookmark(false);
                     }
-                    if ui.button("Clear All Bookmarks").clicked() {
+                    if ui.button(tr!("Clear All Bookmarks")).clicked() {
                         self.tab().doc.clear_bookmarks();
                     }
-                    ui.label(RichText::new("Or click next to a line number").weak());
+                    ui.label(RichText::new(tr!("Or click next to a line number")).weak());
                 });
             });
-            ui.menu_button("View", |ui| {
-                ui.checkbox(&mut self.settings.show_toolbar, "Toolbar");
-                ui.checkbox(&mut self.settings.show_quick_search, "Quick Search Bar")
-                    .on_hover_text("A bar under the text that finds as you type (Ctrl+Alt+I)");
-                ui.checkbox(&mut self.settings.word_wrap, "Word Wrap   Alt+Z")
-                    .on_hover_text("Wrap long lines at the window edge");
-                ui.menu_button("Folding", |ui| {
+            ui.menu_button(tr!("View"), |ui| {
+                ui.checkbox(&mut self.settings.show_toolbar, tr!("Toolbar"));
+                ui.checkbox(&mut self.settings.show_quick_search, tr!("Quick Search Bar"))
+                    .on_hover_text(tr!("A bar under the text that finds as you type (Ctrl+Alt+I)"));
+                ui.checkbox(&mut self.settings.word_wrap, tr!("Word Wrap   Alt+Z"))
+                    .on_hover_text(tr!("Wrap long lines at the window edge"));
+                ui.menu_button(tr!("Folding"), |ui| {
                     let view = &mut self.tabs[self.active].view;
                     let mut fold = |ui: &mut egui::Ui, label: &str, keys: &str, op| {
                         if item(ui, label, keys) {
                             view.queue_fold_command(op);
                         }
                     };
-                    fold(ui, "Fold All", "Alt+0", FoldOp::FoldAll);
-                    fold(ui, "Unfold All", "Alt+Shift+0", FoldOp::UnfoldAll);
-                    fold(ui, "Fold Current Block", "Ctrl+Alt+F", FoldOp::Fold);
-                    fold(ui, "Unfold Current Block", "Ctrl+Alt+Shift+F", FoldOp::Unfold);
+                    fold(ui, tr!("Fold All"), "Alt+0", FoldOp::FoldAll);
+                    fold(ui, tr!("Unfold All"), "Alt+Shift+0", FoldOp::UnfoldAll);
+                    fold(ui, tr!("Fold Current Block"), "Ctrl+Alt+F", FoldOp::Fold);
+                    fold(ui, tr!("Unfold Current Block"), "Ctrl+Alt+Shift+F", FoldOp::Unfold);
                 });
-                ui.menu_button("Show Symbol", |ui| {
+                ui.menu_button(tr!("Show Symbol"), |ui| {
                     let s = &mut self.settings;
-                    ui.checkbox(&mut s.show_whitespace, "Show Whitespace and Tab")
-                        .on_hover_text("Spaces as dots, tabs as arrows");
-                    ui.checkbox(&mut s.show_eol, "Show End of Line")
-                        .on_hover_text("Line endings as CR and LF marks");
+                    ui.checkbox(&mut s.show_whitespace, tr!("Show Whitespace and Tab"))
+                        .on_hover_text(tr!("Spaces as dots, tabs as arrows"));
+                    ui.checkbox(&mut s.show_eol, tr!("Show End of Line"))
+                        .on_hover_text(tr!("Line endings as CR and LF marks"));
                     let mut all = s.show_whitespace && s.show_eol;
-                    if ui.checkbox(&mut all, "Show All Characters").changed() {
+                    if ui.checkbox(&mut all, tr!("Show All Characters")).changed() {
                         s.show_whitespace = all;
                         s.show_eol = all;
                     }
                 });
                 ui.separator();
-                if item(ui, "Zoom In", "Ctrl++ / Ctrl+Wheel Up") {
+                if item(ui, tr!("Zoom In"), "Ctrl++ / Ctrl+Wheel Up") {
                     self.settings.zoom_by(1);
                 }
-                if item(ui, "Zoom Out", "Ctrl+- / Ctrl+Wheel Down") {
+                if item(ui, tr!("Zoom Out"), "Ctrl+- / Ctrl+Wheel Down") {
                     self.settings.zoom_by(-1);
                 }
-                if item(ui, "Restore Default Zoom", "Ctrl+0") {
+                if item(ui, tr!("Restore Default Zoom"), "Ctrl+0") {
                     self.settings.zoom = ZOOM_DEFAULT;
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    ui.label("Zoom:");
+                    ui.label(tr!("Zoom:"));
                     let mut z = self.settings.zoom;
                     let r = ui.add(
                         egui::Slider::new(&mut z, ZOOM_MIN..=ZOOM_MAX)
@@ -1378,34 +1383,38 @@ impl DnpApp {
                     }
                 });
                 ui.separator();
-                ui.menu_button("Theme", |ui| {
+                ui.menu_button(tr!("Theme"), |ui| {
                     let t = &mut self.settings.theme;
-                    ui.radio_value(t, ThemeChoice::System, "Follow Desktop")
-                        .on_hover_text("Light or dark as the desktop prefers");
-                    ui.radio_value(t, ThemeChoice::Light, "Light");
-                    ui.radio_value(t, ThemeChoice::Dark, "Dark");
-                    ui.radio_value(t, ThemeChoice::DarkLight, "Dark Light")
-                        .on_hover_text("Dark with lighter greys");
+                    ui.radio_value(t, ThemeChoice::System, tr!("Follow Desktop"))
+                        .on_hover_text(tr!("Light or dark as the desktop prefers"));
+                    ui.radio_value(t, ThemeChoice::Light, tr!("Light"));
+                    ui.radio_value(t, ThemeChoice::Dark, tr!("Dark"));
+                    ui.radio_value(t, ThemeChoice::DarkLight, tr!("Dark Light"))
+                        .on_hover_text(tr!("Dark with lighter greys"));
                 });
             });
-            ui.menu_button("Macro", |ui| {
-                let label = if self.macros.is_recording() { "Stop Recording" } else { "Start Recording" };
+            ui.menu_button(tr!("Macro"), |ui| {
+                let label = if self.macros.is_recording() {
+                    tr!("Stop Recording")
+                } else {
+                    tr!("Start Recording")
+                };
                 if item(ui, label, "Ctrl+Shift+R") {
                     self.toggle_recording();
                 }
                 let can_play = self.macros.has_macro() || self.macros.is_recording();
-                if ui.add_enabled(can_play, egui::Button::new("Playback").shortcut_text("Ctrl+Shift+P")).clicked() {
+                if ui.add_enabled(can_play, egui::Button::new(tr!("Playback")).shortcut_text(crate::i18n::keys("Ctrl+Shift+P"))).clicked() {
                     self.play_macro(ui, Some(1));
                 }
-                if ui.add_enabled(can_play, egui::Button::new("Run a Macro Multiple Times…")).clicked() {
+                if ui.add_enabled(can_play, egui::Button::new(tr!("Run a Macro Multiple Times…"))).clicked() {
                     if self.macros.is_recording() {
                         self.toggle_recording();
                     }
                     self.open_run_dialog();
                 }
             });
-            ui.menu_button("Encoding", |ui| self.encoding_menu(ui));
-            ui.menu_button("Language", |ui| {
+            ui.menu_button(tr!("Encoding"), |ui| self.encoding_menu(ui));
+            ui.menu_button(tr!("Language"), |ui| {
                 let tab = &mut self.tabs[self.active];
                 let settings = &mut self.settings;
                 let mut pick = |ui: &mut egui::Ui, choice: LangChoice, label: &str| {
@@ -1417,21 +1426,21 @@ impl DnpApp {
                         ui.close();
                     }
                 };
-                pick(ui, LangChoice::Auto, "Auto-detect");
-                pick(ui, LangChoice::Plain, LangChoice::PLAIN);
+                pick(ui, LangChoice::Auto, tr!("Auto-detect"));
+                pick(ui, LangChoice::Plain, tr!("Plain text"));
                 ui.separator();
                 for l in &dnp_syntax::LANGS {
                     pick(ui, LangChoice::Fixed(l), l.name);
                 }
             });
-            ui.menu_button("Settings", |ui| {
-                if ui.button("Preferences…").clicked() {
+            ui.menu_button(tr!("Settings"), |ui| {
+                if ui.button(tr!("Preferences…")).clicked() {
                     self.prefs_open = true;
                     self.esc_window = Some(ToolWindow::Prefs);
                 }
             });
-            ui.menu_button("Help", |ui| {
-                if ui.button("About dnp…").clicked() {
+            ui.menu_button(tr!("Help"), |ui| {
+                if ui.button(tr!("About dnp…")).clicked() {
                     self.about_open = true;
                 }
             });
@@ -1440,7 +1449,7 @@ impl DnpApp {
 
     fn recent_menu(&mut self, ui: &mut egui::Ui) {
         if self.settings.recent.is_empty() {
-            ui.label(RichText::new("No recent files").weak());
+            ui.label(RichText::new(tr!("No recent files")).weak());
             return;
         }
         let mut chosen = None;
@@ -1450,7 +1459,7 @@ impl DnpApp {
             }
         }
         ui.separator();
-        if ui.button("Clear Recent Files").clicked() {
+        if ui.button(tr!("Clear Recent Files")).clicked() {
             self.settings.recent.clear();
         }
         if let Some(p) = chosen
@@ -1501,10 +1510,10 @@ impl DnpApp {
                             .on_hover_text(tip)
                             .clicked()
                     };
-                    if arrow(ui, "▶", scroll.can_right(), "Scroll tabs right") {
+                    if arrow(ui, "▶", scroll.can_right(), tr!("Scroll tabs right")) {
                         step = Some(1.0);
                     }
-                    if arrow(ui, "◀", scroll.can_left(), "Scroll tabs left") {
+                    if arrow(ui, "◀", scroll.can_left(), tr!("Scroll tabs left")) {
                         step = Some(-1.0);
                     }
                 }
@@ -1548,11 +1557,16 @@ impl DnpApp {
                                             command = Some((cmd, i));
                                         }
                                     };
-                                    entry(ui, "Close", TabCommand::Close, true);
-                                    entry(ui, "Close Others", TabCommand::CloseOthers, last > 0);
+                                    entry(ui, tr!("Close"), TabCommand::Close, true);
                                     entry(
                                         ui,
-                                        "Close to the Right",
+                                        tr!("Close Others"),
+                                        TabCommand::CloseOthers,
+                                        last > 0,
+                                    );
+                                    entry(
+                                        ui,
+                                        tr!("Close to the Right"),
                                         TabCommand::CloseRight,
                                         k < last,
                                     );
@@ -1561,21 +1575,21 @@ impl DnpApp {
                                     // would leave this view empty.
                                     entry(
                                         ui,
-                                        "Move to Other View",
+                                        tr!("Move to Other View"),
                                         TabCommand::MoveOther,
                                         split || last > 0,
                                     );
                                     entry(
                                         ui,
-                                        "Clone to Other View",
+                                        tr!("Clone to Other View"),
                                         TabCommand::CloneOther,
                                         tab.twin.is_none(),
                                     );
                                     ui.separator();
-                                    entry(ui, "Copy Path", TabCommand::CopyPath, path);
+                                    entry(ui, tr!("Copy Path"), TabCommand::CopyPath, path);
                                     entry(
                                         ui,
-                                        "Open Containing Folder",
+                                        tr!("Open Containing Folder"),
                                         TabCommand::OpenFolder,
                                         path,
                                     );
@@ -1731,7 +1745,7 @@ impl DnpApp {
             TabCommand::CopyPath => {
                 if let Some(p) = path {
                     ui.ctx().copy_text(p.display().to_string());
-                    self.notify("Path copied");
+                    self.notify(tr!("Path copied"));
                 }
             }
             TabCommand::OpenFolder => {
@@ -1758,23 +1772,23 @@ impl DnpApp {
             // what is left and is cut short in narrow windows.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.macros.is_recording() {
-                    ui.label(RichText::new("● REC").color(error_color(ui.visuals())))
-                        .on_hover_text("Recording a macro (Ctrl+Shift+R to stop)");
+                    ui.label(RichText::new(tr!("● REC")).color(error_color(ui.visuals())))
+                        .on_hover_text(tr!("Recording a macro (Ctrl+Shift+R to stop)"));
                     ui.separator();
                 }
                 ui.label(if doc.is_editable() {
-                    "INS"
+                    tr!("INS")
                 } else {
-                    "Read-only"
+                    tr!("Read-only")
                 });
                 ui.separator();
                 if self.settings.zoom != ZOOM_DEFAULT {
                     let r = ui
                         .add(
-                            egui::Label::new(format!("Zoom {}%", self.settings.zoom))
+                            egui::Label::new(tr!("Zoom {percent}%", percent = self.settings.zoom))
                                 .sense(egui::Sense::click()),
                         )
-                        .on_hover_text("Click or press Ctrl+0 for 100%");
+                        .on_hover_text(tr!("Click or press Ctrl+0 for 100%"));
                     if r.clicked() {
                         zoom_reset = true;
                     }
@@ -1799,38 +1813,45 @@ impl DnpApp {
                         doc.line_of_offset(sel.end) - doc.line_of_offset(sel.start) + 1
                     };
                     let sel_text = match view.block_size() {
-                        Some((lines, cols)) => format!("Sel {lines} × {cols} (column)"),
-                        None => format!("Sel {} | {}", human_size(sel.len()), sel_lines),
+                        Some((lines, cols)) => {
+                            tr!("Sel {lines} × {cols} (column)", lines = lines, cols = cols)
+                        }
+                        None => tr!(
+                            "Sel {size} | {lines}",
+                            size = human_size(sel.len()),
+                            lines = sel_lines
+                        ),
                     };
-                    ui.label(format!(
-                        "Ln {}, Col {}  {sel_text}",
-                        line + 1,
-                        editor::display_column(doc, view.cursor),
+                    ui.label(tr!(
+                        "Ln {line}, Col {col}  {sel}",
+                        line = line + 1,
+                        col = editor::display_column(doc, view.cursor),
+                        sel = sel_text,
                     ));
                     ui.separator();
-                    ui.label(format!("lines: {}", doc.line_count()));
+                    ui.label(tr!("lines: {n}", n = doc.line_count()));
                 } else {
-                    ui.label(format!(
-                        "indexing… {:.0}% ({} lines)",
-                        doc.index_progress() * 100.0,
-                        doc.line_count()
+                    ui.label(tr!(
+                        "indexing… {percent}% ({n} lines)",
+                        percent = format!("{:.0}", doc.index_progress() * 100.0),
+                        n = doc.line_count()
                     ));
                 }
                 ui.separator();
-                ui.label(format!("length: {}", human_size(doc.len())));
+                ui.label(tr!("length: {size}", size = human_size(doc.len())));
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     if let Some(p) = doc.save_progress() {
                         ui.add(
                             egui::ProgressBar::new(p)
                                 .desired_width(120.0)
-                                .text("saving…"),
+                                .text(tr!("saving…")),
                         );
                     }
                     let text = match &self.message {
                         Some((msg, _)) => RichText::new(msg).color(warn_color(ui.visuals())),
                         None => RichText::new(
                             doc.path()
-                                .map_or("unsaved".into(), |p| p.display().to_string()),
+                                .map_or(tr!("unsaved").into(), |p| p.display().to_string()),
                         ),
                     };
                     ui.add(egui::Label::new(text).truncate());
@@ -1856,17 +1877,17 @@ impl DnpApp {
         }
         let mut choice = None;
         let modal = egui::Modal::new(egui::Id::unique("unsaved-prompt")).show(ui.ctx(), |ui| {
-            ui.heading("Unsaved changes");
-            ui.label(format!("Save changes to \"{name}\"?"));
+            ui.heading(tr!("Unsaved changes"));
+            ui.label(tr!("Save changes to \"{name}\"?", name = name));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("Save").clicked() {
+                if ui.button(tr!("Save")).clicked() {
                     choice = Some(Choice::Save);
                 }
-                if ui.button("Don't Save").clicked() {
+                if ui.button(tr!("Don't Save")).clicked() {
                     choice = Some(Choice::Discard);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(tr!("Cancel")).clicked() {
                     choice = Some(Choice::Cancel);
                 }
             });
@@ -1894,6 +1915,10 @@ impl DnpApp {
 
 impl eframe::App for DnpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        crate::i18n::set(
+            crate::i18n::UiLang::from_code(&self.settings.ui_language)
+                .unwrap_or_else(crate::i18n::UiLang::of_system),
+        );
         self.apply_theme(ui.ctx());
         self.poll_tabs();
         self.apply_pending();
@@ -2223,7 +2248,7 @@ fn tab_button(ui: &mut egui::Ui, label: &str, active: bool) -> (egui::Response, 
     // Registered after the tab, so it is on top of it.
     let x = ui
         .interact(cross, r.id.with("close"), egui::Sense::click())
-        .on_hover_text("Close");
+        .on_hover_text(tr!("Close"));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let radius = visuals.widgets.inactive.corner_radius;

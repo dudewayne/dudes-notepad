@@ -3,6 +3,7 @@
 //! next start brings them back still unsaved, with Undo leading back to
 //! the file as it is on disk.
 
+use crate::i18n::tr;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -108,8 +109,9 @@ impl DnpApp {
             store.clean_locks();
         }
         if restored > 0 {
-            self.notify(format!(
-                "Restored unsaved text of {restored} tab(s) from a run that did not exit cleanly"
+            self.notify(tr!(
+                "Restored unsaved text of {restored} tab(s) from a run that did not exit cleanly",
+                restored = restored
             ));
         }
     }
@@ -143,9 +145,9 @@ impl DnpApp {
             }
         }
         if !changed_on_disk.is_empty() {
-            self.notify(format!(
-                "{} changed on disk since its unsaved text was kept; Undo shows the disk version",
-                changed_on_disk.join(", ")
+            self.notify(tr!(
+                "{names} changed on disk since its unsaved text was kept; Undo shows the disk version",
+                names = changed_on_disk.join(", ")
             ));
         }
     }

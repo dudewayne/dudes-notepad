@@ -2,6 +2,7 @@
 //! icons are drawn as lines in the theme's text colour, so they suit light
 //! and dark themes and stay sharp at any display scale.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Sense, Stroke, pos2, vec2};
 
 use super::DnpApp;
@@ -45,25 +46,25 @@ impl DnpApp {
                     clicked = Some(icon);
                 }
             };
-            tool(ui, Icon::New, "New (Ctrl+N)", true);
-            tool(ui, Icon::Open, "Open… (Ctrl+O)", true);
-            tool(ui, Icon::Save, "Save (Ctrl+S)", modified);
-            tool(ui, Icon::SaveAll, "Save All", any_modified);
-            tool(ui, Icon::Close, "Close (Ctrl+W)", true);
-            tool(ui, Icon::CloseAll, "Close All", true);
+            tool(ui, Icon::New, tr!("New (Ctrl+N)"), true);
+            tool(ui, Icon::Open, tr!("Open… (Ctrl+O)"), true);
+            tool(ui, Icon::Save, tr!("Save (Ctrl+S)"), modified);
+            tool(ui, Icon::SaveAll, tr!("Save All"), any_modified);
+            tool(ui, Icon::Close, tr!("Close (Ctrl+W)"), true);
+            tool(ui, Icon::CloseAll, tr!("Close All"), true);
             ui.separator();
-            tool(ui, Icon::Cut, "Cut (Ctrl+X)", has_sel && editable);
-            tool(ui, Icon::Copy, "Copy (Ctrl+C)", has_sel);
-            tool(ui, Icon::Paste, "Paste (Ctrl+V)", editable);
+            tool(ui, Icon::Cut, tr!("Cut (Ctrl+X)"), has_sel && editable);
+            tool(ui, Icon::Copy, tr!("Copy (Ctrl+C)"), has_sel);
+            tool(ui, Icon::Paste, tr!("Paste (Ctrl+V)"), editable);
             ui.separator();
-            tool(ui, Icon::Undo, "Undo (Ctrl+Z)", can_undo);
-            tool(ui, Icon::Redo, "Redo (Ctrl+Y)", can_redo);
+            tool(ui, Icon::Undo, tr!("Undo (Ctrl+Z)"), can_undo);
+            tool(ui, Icon::Redo, tr!("Redo (Ctrl+Y)"), can_redo);
             ui.separator();
-            tool(ui, Icon::Find, "Find… (Ctrl+F)", true);
-            tool(ui, Icon::Replace, "Replace… (Ctrl+H)", true);
+            tool(ui, Icon::Find, tr!("Find… (Ctrl+F)"), true);
+            tool(ui, Icon::Replace, tr!("Replace… (Ctrl+H)"), true);
             ui.separator();
-            tool(ui, Icon::ZoomIn, "Zoom In (Ctrl++)", true);
-            tool(ui, Icon::ZoomOut, "Zoom Out (Ctrl+-)", true);
+            tool(ui, Icon::ZoomIn, tr!("Zoom In (Ctrl++)"), true);
+            tool(ui, Icon::ZoomOut, tr!("Zoom Out (Ctrl+-)"), true);
         });
         if let Some(icon) = clicked {
             self.run_tool(ui, icon);

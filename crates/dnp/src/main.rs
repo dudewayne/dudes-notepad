@@ -6,6 +6,7 @@ mod backup;
 mod cli;
 mod desktop;
 mod editor;
+mod i18n;
 mod instance;
 mod print;
 mod settings;

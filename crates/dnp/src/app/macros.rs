@@ -1,6 +1,7 @@
 //! Keyboard macros: record (Ctrl+Shift+R), play back (Ctrl+Shift+P), run
 //! many times or to the end of the file.
 
+use crate::i18n::tr;
 use eframe::egui::{self, Event, Key, TextEdit};
 
 use super::DnpApp;
@@ -56,7 +57,7 @@ impl DnpApp {
                     self.macros.last = events;
                     self.settings.last_macro = self.macros.saved();
                 }
-                self.notify(format!("Macro recorded ({n} steps)"));
+                self.notify(tr!("Macro recorded ({n} steps)", n = n));
             }
             None => {
                 self.macros.recording = Some(Vec::new());
@@ -72,7 +73,7 @@ impl DnpApp {
             self.toggle_recording();
         }
         if self.macros.last.is_empty() {
-            return self.notify("No macro recorded yet (Ctrl+Shift+R)");
+            return self.notify(tr!("No macro recorded yet (Ctrl+Shift+R)"));
         }
         let events = self.macros.last.clone();
         let tab = &mut self.tabs[self.active];
@@ -91,7 +92,7 @@ impl DnpApp {
             }
         }
         if times != Some(1) {
-            self.notify(format!("Macro ran {runs} times"));
+            self.notify(tr!("Macro ran {runs} times", runs = runs));
         }
     }
 
@@ -108,26 +109,26 @@ impl DnpApp {
         };
         let mut run = None;
         let modal = egui::Modal::new(egui::Id::unique("run-macro")).show(ui.ctx(), |ui| {
-            ui.heading("Run a Macro Multiple Times");
-            ui.radio_value(&mut d.until_end, false, "Run");
+            ui.heading(tr!("Run a Macro Multiple Times"));
+            ui.radio_value(&mut d.until_end, false, tr!("Run"));
             ui.horizontal(|ui| {
                 ui.add_space(24.0);
                 let r = ui.add_enabled(
                     !d.until_end,
                     TextEdit::singleline(&mut d.times).desired_width(80.0),
                 );
-                ui.label("times");
+                ui.label(tr!("times"));
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     run = Some(());
                 }
             });
-            ui.radio_value(&mut d.until_end, true, "Run until the end of file");
+            ui.radio_value(&mut d.until_end, true, tr!("Run until the end of file"));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button("Run").clicked() {
+                if ui.button(tr!("Run")).clicked() {
                     run = Some(());
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(tr!("Cancel")).clicked() {
                     ui.close();
                 }
             });

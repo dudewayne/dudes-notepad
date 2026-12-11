@@ -1,0 +1,319 @@
+# dnp interface text: English<TAB>translation. Keys are the English text in the code.
+"{name}" no longer exists on disk.	„{name}“ existiert nicht mehr auf dem Datenträger.
+"{name}" was changed by another program.	„{name}“ wurde von einem anderen Programm geändert.
+"{name}" was cut short by another program: text past its new end now shows as NUL characters, and saving would write them.	„{name}“ wurde von einem anderen Programm gekürzt: Text hinter dem neuen Ende erscheint jetzt als NUL-Zeichen, und Speichern würde sie schreiben.
+(document changed since; results may be off)	(Dokument seitdem geändert; Ergebnisse können abweichen)
+(document closed)	(Dokument geschlossen)
+*.rs *.txt !*.lock	*.rs *.txt !*.lock
+1 match	1 Treffer
+; bookmarked the lines of the first {n}	; Zeilen der ersten {n} mit Lesezeichen versehen
+; the document changed, so no lines were bookmarked	; das Dokument hat sich geändert, daher keine Lesezeichen gesetzt
+A bar under the text that finds as you type (Ctrl+Alt+I)	Eine Leiste unter dem Text, die beim Tippen sucht (Strg+Alt+I)
+A file dialog is already open	Ein Dateidialog ist bereits geöffnet
+About dnp…	Über dnp…
+After 3 letters, words from the open files and the language's keywords. Tab or Enter takes one, Esc closes the list. Ctrl+Space shows the list sooner	Nach 3 Buchstaben: Wörter aus den offenen Dateien und die Schlüsselwörter der Sprache. Tab oder Enter übernimmt eines, Esc schließt die Liste. Strg+Leertaste zeigt die Liste früher
+Allow more than one dnp window	Mehr als ein dnp-Fenster erlauben
+Also bookmark every line with a match	Auch jede Zeile mit Treffer mit einem Lesezeichen versehen
+Always reload unmodified files	Unveränderte Dateien immer neu laden
+Appearance	Darstellung
+Auto-detect	Automatisch erkennen
+Back to the theme's colour	Zurück zur Farbe des Designs
+Background	Hintergrund
+Behind a bracket at the cursor that has no partner	Hinter einer Klammer am Cursor ohne Gegenstück
+Behind matches of the Find window's search	Hinter Treffern der Suche im Suchfenster
+Behind other occurrences of a selected word	Hinter weiteren Vorkommen eines markierten Worts
+Behind selected text	Hinter ausgewähltem Text
+Behind text marked with Search → Mark (Mark All)	Hinter Text, der mit Suchen → Markieren (Alle markieren) markiert wurde
+Behind the bracket at the cursor and the one it pairs with	Hinter der Klammer am Cursor und ihrem Gegenstück
+Behind the line with the cursor	Hinter der Zeile mit dem Cursor
+Behind the text; the line number gutter follows it	Hinter dem Text; die Zeilennummernspalte folgt ihm
+Bookmark line	Zeilen mit Lesezeichen versehen
+Bookmark marks in the margin	Lesezeichen am Rand
+Bookmarks	Lesezeichen
+Can't find "{text}"	„{text}“ nicht gefunden
+Cancel	Abbrechen
+Cannot print: no print dialog ({why}), and {error}	Drucken nicht möglich: kein Druckdialog ({why}), und {error}
+Choose folder	Ordner wählen
+Clear All Bookmarks	Alle Lesezeichen entfernen
+Clear All Marks	Alle Markierungen entfernen
+Clear Recent Files	Liste leeren
+Click or press Ctrl+0 for 100%	Klicken oder Strg+0 für 100 %
+Clone to Other View	In andere Ansicht klonen
+Close	Schließen
+Close (Ctrl+W)	Schließen (Strg+W)
+Close All	Alle schließen
+Close Others	Andere schließen
+Close results	Ergebnisse schließen
+Close to the Right	Rechts davon schließen
+Colors (Dark Light theme)	Farben (Design Dark Light)
+Colors (dark theme)	Farben (dunkles Design)
+Colors (light theme)	Farben (helles Design)
+Column Selection Mode	Spaltenauswahlmodus
+Column selection mode	Spaltenauswahlmodus
+Column selection: Alt+drag, Alt+Shift+arrows	Spaltenauswahl: Alt+Ziehen, Alt+Umschalt+Pfeile
+Convert to	Umwandeln in
+Copy	Kopieren
+Copy (Ctrl+C)	Kopieren (Strg+C)
+Copy Path	Pfad kopieren
+Count	Zählen
+Count: {n} matches	Anzahl: {n} Treffer
+Count: {n} matches (stopped)	Anzahl: {n} Treffer (abgebrochen)
+Counting…	Zähle…
+Current line	Aktuelle Zeile
+Cursor	Cursor
+Cut	Ausschneiden
+Cut (Ctrl+X)	Ausschneiden (Strg+X)
+Cut / Copy / Paste: Ctrl+X / C / V	Ausschneiden / Kopieren / Einfügen: Strg+X / C / V
+Dark	Dunkel
+Dark Light	Dark Light
+Dark with lighter greys	Dunkel mit helleren Grautönen
+Delete	Löschen
+Delete Line	Zeile löschen
+Desktop language ({name})	Sprache des Desktops ({name})
+Directory not found	Ordner nicht gefunden
+Directory:	Ordner:
+Don't Save	Nicht speichern
+Drag and Shift+arrows select columns (otherwise: Alt+drag, Alt+Shift+arrows)	Ziehen und Umschalt+Pfeile wählen Spalten aus (sonst: Alt+Ziehen, Alt+Umschalt+Pfeile)
+Duplicate line: Ctrl+D	Zeile duplizieren: Strg+D
+Each theme keeps its own colours.	Jedes Design behält seine eigenen Farben.
+Edit	Bearbeiten
+Editing	Bearbeitung
+Encoding	Kodierung
+Exit	Beenden
+Exit without asking to save: unsaved tabs come back unsaved on the next start	Beenden ohne Nachfrage: ungespeicherte Tabs kommen beim nächsten Start ungespeichert zurück
+Extended	Erweitert
+Fast Notepad++-style text editor for Linux that opens huge files instantly	Schneller Texteditor im Stil von Notepad++ für Linux, der riesige Dateien sofort öffnet
+File	Datei
+Files	Dateien
+Filters:	Filter:
+Find	Suchen
+Find "{text}" in {dir}: {summary}	„{text}“ in {dir} suchen: {summary}
+Find All	Alle suchen
+Find Next	Weitersuchen
+Find Previous	Rückwärts suchen
+Find in Files	In Dateien suchen
+Find in Files failed	Suche in Dateien fehlgeschlagen
+Find in Files…	In Dateien suchen…
+Find what:	Suchen nach:
+Find:	Suchen:
+Find…	Suchen…
+Find… (Ctrl+F)	Suchen… (Strg+F)
+Fold All	Alles einklappen
+Fold Current Block	Aktuellen Block einklappen
+Folding	Faltung
+Follow Desktop	Wie der Desktop
+Follow desktop	Wie der Desktop
+Go	Los
+Go To Line	Gehe zu Zeile
+Go To…	Gehe zu…
+Help	Hilfe
+Hide the bar (View → Quick Search Bar)	Leiste ausblenden (Ansicht → Schnellsuchleiste)
+Highlight all	Alle hervorheben
+Highlight other occurrences of a selected word	Weitere Vorkommen eines markierten Worts hervorheben
+Highlighted word	Hervorgehobenes Wort
+Highlighting failed: {e}	Hervorhebung fehlgeschlagen: {e}
+INS	EINF
+In hidden folders	In versteckten Ordnern
+Keep Unsaved Changes on Exit	Ungespeicherte Änderungen beim Beenden behalten
+Keep mine	Meine behalten
+Keep open	Offen lassen
+Keep unsaved changes on exit	Ungespeicherte Änderungen beim Beenden behalten
+Language	Sprache
+Language:	Sprache der Oberfläche:
+Light	Hell
+Light or dark as the desktop prefers	Hell oder dunkel, wie der Desktop es vorgibt
+Line endings as CR and LF marks	Zeilenenden als CR- und LF-Zeichen
+Line number (1 – {lines}):	Zeilennummer (1 – {lines}):
+Line numbers	Zeilennummern
+Line {n}: {preview}	Zeile {n}: {preview}
+Ln {line}, Col {col}  {sel}	Z {line}, Sp {col}  {sel}
+Macro	Makro
+Macro ran {runs} times	Makro {runs}-mal ausgeführt
+Macro recorded ({n} steps)	Makro aufgezeichnet ({n} Schritte)
+Mark	Markieren
+Mark All	Alle markieren
+Mark All failed	Alle markieren fehlgeschlagen
+Marked 1 match	1 Treffer markiert
+Marked text	Markierter Text
+Marked {n} matches	{n} Treffer markiert
+Marked {n} matches (stopped)	{n} Treffer markiert (abgebrochen)
+Marks cleared	Markierungen entfernt
+Mark…	Markieren…
+Match case	Groß-/Kleinschreibung beachten
+Matching brackets	Zusammengehörige Klammern
+Mode:	Modus:
+Move Line Down	Zeile nach unten verschieben
+Move Line Up	Zeile nach oben verschieben
+Move to Other View	In andere Ansicht verschieben
+New	Neu
+New (Ctrl+N)	Neu (Strg+N)
+Next Bookmark	Nächstes Lesezeichen
+Next match (Enter)	Nächster Treffer (Enter)
+No bookmarks in this file (Ctrl+F2 or click next to a line number)	Keine Lesezeichen in dieser Datei (Strg+F2 oder neben eine Zeilennummer klicken)
+No comment syntax for this language (pick one in the Language menu)	Diese Sprache hat keine Kommentarsyntax (eine im Menü Sprache wählen)
+No macro recorded yet (Ctrl+Shift+R)	Noch kein Makro aufgezeichnet (Strg+Umschalt+R)
+No recent files	Keine zuletzt geöffneten Dateien
+Normal	Normal
+Not found	Nicht gefunden
+Not highlighted: {lang} files are highlighted up to {size}	Nicht hervorgehoben: {lang}-Dateien werden bis {size} hervorgehoben
+Numbers in the gutter (the cursor's line uses the text colour)	Zahlen in der Randspalte (die Zeile des Cursors nutzt die Textfarbe)
+Only files without unsaved changes	Nur Dateien ohne ungespeicherte Änderungen
+Open Containing Folder	Enthaltenden Ordner öffnen
+Open…	Öffnen…
+Open… (Ctrl+O)	Öffnen… (Strg+O)
+Or click next to a line number	Oder neben eine Zeilennummer klicken
+Page {n} of {count}	Seite {n} von {count}
+Paste	Einfügen
+Paste (Ctrl+V)	Einfügen (Strg+V)
+Path copied	Pfad kopiert
+Plain drags and Shift+arrows select columns	Einfaches Ziehen und Umschalt+Pfeile wählen Spalten aus
+Plain text	Normaler Text
+Plain text; highlighted code keeps its language colours	Normaler Text; hervorgehobener Code behält die Farben seiner Sprache
+Playback	Abspielen
+Preferences	Einstellungen
+Preferences…	Einstellungen…
+Preparing to print…	Druck wird vorbereitet…
+Previous Bookmark	Vorheriges Lesezeichen
+Previous match (Shift+Enter)	Vorheriger Treffer (Umschalt+Enter)
+Printing cancelled	Drucken abgebrochen
+Printing failed	Drucken fehlgeschlagen
+Printing failed: {error}	Drucken fehlgeschlagen: {error}
+Print…	Drucken…
+Quick Search	Schnellsuche
+Quick Search Bar	Schnellsuchleiste
+Read-only	Schreibgeschützt
+Read-only until line indexing finishes	Schreibgeschützt, bis die Zeilen indiziert sind
+Read-only: editing {encoding} files is not supported yet	Schreibgeschützt: Bearbeiten von {encoding}-Dateien wird noch nicht unterstützt
+Recent Files	Zuletzt geöffnet
+Recording a macro (Ctrl+Shift+R to stop)	Makro wird aufgezeichnet (Strg+Umschalt+R zum Beenden)
+Redo	Wiederholen
+Redo (Ctrl+Y)	Wiederholen (Strg+Y)
+Regular expression	Regulärer Ausdruck
+Reload	Neu laden
+Reload files changed on disk without asking	Auf dem Datenträger geänderte Dateien ohne Nachfrage neu laden
+Reload silently when there are no unsaved changes; follows the end of the file if the cursor is there	Ohne Nachfrage neu laden, wenn keine ungespeicherten Änderungen da sind; folgt dem Dateiende, wenn der Cursor dort steht
+Reloaded {name}	{name} neu geladen
+Reloading discards your unsaved changes.	Neu laden verwirft Ihre ungespeicherten Änderungen.
+Reopen with Encoding	Mit Kodierung neu öffnen
+Replace	Ersetzen
+Replace All	Alle ersetzen
+Replace All failed	Alle ersetzen fehlgeschlagen
+Replace All stopped; nothing was replaced	Alle ersetzen abgebrochen; nichts wurde ersetzt
+Replace with:	Ersetzen durch:
+Replaced {n} occurrences	{n} Vorkommen ersetzt
+Replace…	Ersetzen…
+Replace… (Ctrl+H)	Ersetzen… (Strg+H)
+Reset	Zurücksetzen
+Reset All Colors	Alle Farben zurücksetzen
+Restore Default Zoom	Standardzoom wiederherstellen
+Restored unsaved text of {restored} tab(s) from a run that did not exit cleanly	Ungespeicherter Text von {restored} Tab(s) aus einer nicht sauber beendeten Sitzung wiederhergestellt
+Run	Ausführen
+Run a Macro Multiple Times	Makro mehrfach ausführen
+Run a Macro Multiple Times…	Makro mehrfach ausführen…
+Run until the end of file	Bis zum Dateiende ausführen
+Rust regex syntax; in the replacement:	Rust-Regex-Syntax; in der Ersetzung:
+Save	Speichern
+Save (Ctrl+S)	Speichern (Strg+S)
+Save All	Alle speichern
+Save As…	Speichern unter…
+Save changes to "{name}"?	Änderungen an „{name}“ speichern?
+Save or undo your changes first	Speichern oder machen Sie Ihre Änderungen zuerst rückgängig
+Saved {name}	{name} gespeichert
+Saving as {encoding}	Speichern als {encoding}
+Saving converts the file to {encoding}	Speichern wandelt die Datei in {encoding} um
+Saving writes it again	Speichern schreibt sie erneut
+Scroll tabs left	Tabs nach links scrollen
+Scroll tabs right	Tabs nach rechts scrollen
+Search	Suchen
+Search "{text}" in {name}: {n} hits	„{text}“ in {name} suchen: {n} Treffer
+Search "{text}" in {name}: {n} hits, stopped	„{text}“ in {name} suchen: {n} Treffer, abgebrochen
+Search failed	Suche fehlgeschlagen
+Search matches	Suchtreffer
+Searching… {percent}%	Suche… {percent} %
+Sel {lines} × {cols} (column)	Ausw. {lines} × {cols} (Spalte)
+Sel {size} | {lines}	Ausw. {size} | {lines}
+Select All	Alles auswählen
+Selected text	Ausgewählter Text
+Selection	Auswahl
+Selection too large to copy (limit {n} MiB)	Auswahl zu groß zum Kopieren (Grenze {n} MiB)
+Sent to the default printer (lp)	An den Standarddrucker gesendet (lp)
+Sent to the printer	An den Drucker gesendet
+Settings	Einstellungen
+Show All Characters	Alle Zeichen anzeigen
+Show End of Line	Zeilenende anzeigen
+Show Symbol	Symbole anzeigen
+Show Whitespace and Tab	Leerzeichen und Tabs anzeigen
+Some bytes of {name} are not valid {encoding} and show as �; try Encoding → Reopen with Encoding	Einige Bytes von {name} sind kein gültiges {encoding} und erscheinen als �; versuchen Sie Kodierung → Mit Kodierung neu öffnen
+Sort Lines Ascending	Zeilen aufsteigend sortieren
+Sort Lines Descending	Zeilen absteigend sortieren
+Source code on GitHub	Quellcode auf GitHub
+Space dots, tab arrows and line endings (View → Show Symbol)	Punkte für Leerzeichen, Pfeile für Tabs und Zeilenenden (Ansicht → Symbole anzeigen)
+Spaces as dots, tabs as arrows	Leerzeichen als Punkte, Tabs als Pfeile
+Start Recording	Aufzeichnung starten
+Startup	Start
+Stop	Abbrechen
+Stop Recording	Aufzeichnung beenden
+Suggest words while typing	Wörter beim Tippen vorschlagen
+Text	Text
+Text inside the selection (by default it keeps its own colour)	Text in der Auswahl (standardmäßig behält er seine Farbe)
+Text zoom:	Textzoom:
+That document was closed	Dieses Dokument wurde geschlossen
+The document changed during Replace All; nothing was replaced	Das Dokument hat sich während Alle ersetzen geändert; nichts wurde ersetzt
+The document changed while searching; search again	Das Dokument hat sich während der Suche geändert; bitte erneut suchen
+The text cursor	Der Textcursor
+The text stays as it is; the next save writes it in this encoding	Der Text bleibt, wie er ist; das nächste Speichern schreibt ihn in dieser Kodierung
+Theme	Design
+Theme:	Design:
+This document is read-only	Dieses Dokument ist schreibgeschützt
+This language has no comment syntax	Diese Sprache hat keine Kommentarsyntax
+Toggle Bookmark	Lesezeichen umschalten
+Toggle Comment	Kommentar umschalten
+Too large to print (over {size})	Zu groß zum Drucken (über {size})
+Too much text for a line command (limit {n} MiB)	Zu viel Text für einen Zeilenbefehl (Grenze {n} MiB)
+Toolbar	Werkzeugleiste
+Trim Trailing Spaces	Leerzeichen am Zeilenende entfernen
+Type to search	Tippen zum Suchen
+Undo	Rückgängig
+Undo (Ctrl+Z)	Rückgängig (Strg+Z)
+Unfold All	Alles ausklappen
+Unfold Current Block	Aktuellen Block ausklappen
+Unmatched bracket	Klammer ohne Gegenstück
+Unsaved changes	Ungespeicherte Änderungen
+Version {version}	Version {version}
+View	Ansicht
+Wait until the file has loaded to print it	Warten Sie mit dem Drucken, bis die Datei geladen ist
+When off, opening a file while dnp runs adds it as a tab to the running window. dnp --new-instance always opens a new window.	Wenn aus, wird eine Datei, die bei laufendem dnp geöffnet wird, als Tab im laufenden Fenster hinzugefügt. dnp --new-instance öffnet immer ein neues Fenster.
+Whitespace symbols	Leerraumsymbole
+Whole word	Ganzes Wort
+Whole words, ignoring case, in the visible lines	Ganze Wörter, ohne Beachtung der Groß-/Kleinschreibung, in den sichtbaren Zeilen
+Word Wrap   Alt+Z	Zeilenumbruch   Alt+Z
+Word wrap	Zeilenumbruch
+Wrap around	Am Ende von vorn beginnen
+Wrap long lines at the window edge	Lange Zeilen am Fensterrand umbrechen
+Wrap long lines at the window edge (View → Word Wrap, Alt+Z)	Lange Zeilen am Fensterrand umbrechen (Ansicht → Zeilenumbruch, Alt+Z)
+Zoom In	Vergrößern
+Zoom In (Ctrl++)	Vergrößern (Strg++)
+Zoom Out	Verkleinern
+Zoom Out (Ctrl+-)	Verkleinern (Strg+-)
+Zoom also with Ctrl+mouse wheel or Ctrl+Plus/Minus.	Zoomen auch mit Strg+Mausrad oder Strg+Plus/Minus.
+Zoom {percent}%	Zoom {percent} %
+Zoom:	Zoom:
+indexing… {percent}% ({n} lines)	indiziere… {percent} % ({n} Zeilen)
+length: {size}	Länge: {size}
+lines: {n}	Zeilen: {n}
+lp could not run ({error})	lp konnte nicht ausgeführt werden ({error})
+lp failed: {error}	lp fehlgeschlagen: {error}
+new {n}	neu {n}
+printing was cancelled	das Drucken wurde abgebrochen
+saving…	speichere…
+times	Mal
+unsaved	nicht gespeichert
+{license} license	{license}-Lizenz
+{names} changed on disk since its unsaved text was kept; Undo shows the disk version	{names} wurde auf dem Datenträger geändert, seit der ungespeicherte Text gesichert wurde; Rückgängig zeigt die Version vom Datenträger
+{n} files searched…	{n} Dateien durchsucht…
+{n} hits in {files} files ({searched} searched)	{n} Treffer in {files} Dateien ({searched} durchsucht)
+{n} hits in {files} files ({searched} searched, stopped)	{n} Treffer in {files} Dateien ({searched} durchsucht, abgebrochen)
+{n} matches	{n} Treffer
+{n} matches, stopped	{n} Treffer, abgebrochen
+{n} of {total}	{n} von {total}
+● REC	● AUFN

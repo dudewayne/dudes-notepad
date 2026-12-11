@@ -1,5 +1,6 @@
 //! Noticing files changed by other programs, and reloading them.
 
+use crate::i18n::tr;
 use std::time::{Duration, Instant};
 
 use dnp_core::encoding::TextEncoding;
@@ -76,7 +77,7 @@ impl DnpApp {
                     tab.view.select(end..end);
                 }
                 let name = tab.doc.display_name();
-                self.notify(format!("Reloaded {name}"));
+                self.notify(tr!("Reloaded {name}", name = name));
                 self.report_decoding(i);
             }
             Err(e) => {
@@ -102,31 +103,37 @@ impl DnpApp {
                 let warn = super::warn_color(ui.visuals());
                 match state {
                     DiskState::Changed => {
-                        let mut text = format!("\"{name}\" was changed by another program.");
+                        let mut text =
+                            tr!("\"{name}\" was changed by another program.", name = name);
                         if lost {
-                            text = format!(
-                                "\"{name}\" was cut short by another program: text past its new end now shows as NUL characters, and saving would write them."
+                            text = tr!(
+                                "\"{name}\" was cut short by another program: text past its new end now shows as NUL characters, and saving would write them.",
+                                name = name
                             );
                         }
                         if modified {
-                            text.push_str(" Reloading discards your unsaved changes.");
+                            text.push(' ');
+                            text.push_str(tr!("Reloading discards your unsaved changes."));
                         }
                         ui.label(RichText::new(text).color(warn));
-                        if ui.button("Reload").clicked() {
+                        if ui.button(tr!("Reload")).clicked() {
                             action = Some("reload");
                         }
-                        if ui.button("Keep mine").clicked() {
+                        if ui.button(tr!("Keep mine")).clicked() {
                             action = Some("keep");
                         }
-                        ui.checkbox(&mut self.settings.auto_reload, "Always reload unmodified files")
-                            .on_hover_text("Reload silently when there are no unsaved changes; follows the end of the file if the cursor is there");
+                        ui.checkbox(&mut self.settings.auto_reload, tr!("Always reload unmodified files"))
+                            .on_hover_text(tr!("Reload silently when there are no unsaved changes; follows the end of the file if the cursor is there"));
                     }
                     DiskState::Missing | DiskState::Same => {
-                        ui.label(RichText::new(format!("\"{name}\" no longer exists on disk.")).color(warn));
-                        if ui.button("Keep open").on_hover_text("Saving writes it again").clicked() {
+                        ui.label(
+                            RichText::new(tr!("\"{name}\" no longer exists on disk.", name = name))
+                                .color(warn),
+                        );
+                        if ui.button(tr!("Keep open")).on_hover_text(tr!("Saving writes it again")).clicked() {
                             action = Some("keep");
                         }
-                        if ui.button("Close").clicked() {
+                        if ui.button(tr!("Close")).clicked() {
                             action = Some("close");
                         }
                     }

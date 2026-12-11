@@ -4,6 +4,7 @@
 //! run as background jobs like the Find window's, so multi-GB files stay
 //! responsive; a newer keystroke cancels the search still running.
 
+use crate::i18n::tr;
 use std::ops::Range;
 
 use dnp_core::StateId;
@@ -126,7 +127,7 @@ impl DnpApp {
         if let Some((tab, state, job)) = self.quick.find.take() {
             match job.poll() {
                 JobStatus::Running => self.quick.find = Some((tab, state, job)),
-                JobStatus::Died => self.quick.error = Some("Search failed".into()),
+                JobStatus::Died => self.quick.error = Some(tr!("Search failed").into()),
                 JobStatus::Done(None) => self.quick.not_found = true,
                 JobStatus::Done(Some(range)) => {
                     if let Some(i) = self.index_of(tab)
@@ -182,10 +183,10 @@ impl DnpApp {
         egui::Panel::bottom("quick-search").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let q = &mut self.quick;
-                ui.label("Find:");
+                ui.label(tr!("Find:"));
                 let mut field = TextEdit::singleline(&mut q.text)
                     .desired_width(260.0)
-                    .hint_text("Type to search");
+                    .hint_text(tr!("Type to search"));
                 if q.not_found || q.error.is_some() {
                     field = field.text_color(super::error_color(ui.visuals()));
                 }
@@ -210,36 +211,36 @@ impl DnpApp {
                 }
                 if ui
                     .add_enabled(!q.text.is_empty(), egui::Button::new("◀").small())
-                    .on_hover_text("Previous match (Shift+Enter)")
+                    .on_hover_text(tr!("Previous match (Shift+Enter)"))
                     .clicked()
                 {
                     step = Some(Step::Prev);
                 }
                 if ui
                     .add_enabled(!q.text.is_empty(), egui::Button::new("▶").small())
-                    .on_hover_text("Next match (Enter)")
+                    .on_hover_text(tr!("Next match (Enter)"))
                     .clicked()
                 {
                     step = Some(Step::Next);
                 }
-                ui.checkbox(&mut q.match_case, "Match case");
-                ui.checkbox(&mut q.highlight_all, "Highlight all");
+                ui.checkbox(&mut q.match_case, tr!("Match case"));
+                ui.checkbox(&mut q.highlight_all, tr!("Highlight all"));
                 let weak = ui.visuals().weak_text_color();
                 let (msg, color) = match (&q.error, q.not_found, q.total) {
                     (Some(e), _, _) => (e.clone(), super::error_color(ui.visuals())),
                     _ if q.text.is_empty() => (String::new(), weak),
                     (None, true, _) | (None, _, Some(0)) => {
-                        ("Not found".into(), super::error_color(ui.visuals()))
+                        (tr!("Not found").into(), super::error_color(ui.visuals()))
                     }
-                    (None, false, Some(1)) => ("1 match".into(), weak),
-                    (None, false, Some(n)) => (format!("{n} matches"), weak),
-                    (None, false, None) => ("Counting…".into(), weak),
+                    (None, false, Some(1)) => (tr!("1 match").into(), weak),
+                    (None, false, Some(n)) => (tr!("{n} matches", n = n), weak),
+                    (None, false, None) => (tr!("Counting…").into(), weak),
                 };
                 ui.label(RichText::new(msg).color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .small_button("×")
-                        .on_hover_text("Hide the bar (View → Quick Search Bar)")
+                        .on_hover_text(tr!("Hide the bar (View → Quick Search Bar)"))
                         .clicked()
                     {
                         close = true;
