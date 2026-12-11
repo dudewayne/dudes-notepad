@@ -25,6 +25,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 - [Features](#features)
 - [Settings and files](#settings-and-files)
 - [How large files stay fast](#how-large-files-stay-fast)
+- [Limitations](#limitations)
 - [Development](#development)
 - [License](#license)
 
@@ -314,6 +315,58 @@ next start.
    edit.
 6. Syntax highlighting parses incrementally in the background, and only
    the visible lines are queried.
+
+## Limitations
+
+What dnp does not do, or does only up to a size:
+
+**Platform**
+
+- Linux only (X11 and Wayland). There are no Windows or macOS builds.
+
+**Large files**
+
+- A file is read-only until its line index is finished. For a multi-GB file
+  that takes a few seconds; the status bar shows the progress.
+- The line index takes 8 bytes of memory per line, so a file with 500
+  million lines needs about 4 GB for it.
+- Only the first 16 KiB of a line is shown, ending in " …". Very long lines
+  (minified JSON, logs without line breaks) can't be seen or edited past
+  that point, with or without Word Wrap.
+- Files that are not UTF-8 (UTF-16, Windows-1252, Shift_JIS…) are decoded
+  into memory when opened, so they don't get the huge-file treatment: a
+  2 GB UTF-16 file needs several GB of memory.
+- A selection over 256 MiB can't be copied or cut.
+- Brace matching looks up to 4 MiB each way from the cursor.
+
+**Syntax highlighting**
+
+- Files over 4 MiB, and Markdown files over 1 MiB, are shown as plain text.
+- At most 50 000 embedded regions (code blocks, scripts) are highlighted per
+  file.
+- Only the languages listed under [Syntax highlighting](#syntax-highlighting).
+  Others are shown as plain text. There are no user-defined languages.
+
+**Search**
+
+- Regular expressions use Rust [`regex`](https://docs.rs/regex) syntax, which
+  has no look-around (`(?=…)`, `(?<=…)`) and no backreferences in the
+  pattern (`\1` works only in the replacement).
+- A single match can be up to 64 KiB long.
+- The results list keeps the first 100 000 hits. All of them are still
+  counted.
+
+**Unsaved changes**
+
+- Unsaved tabs larger than 64 MiB are not kept on exit. dnp asks about them
+  instead.
+
+**Not there yet**
+
+- No read-only mode (Notepad++'s `-ro`), split view, code folding,
+  auto-completion, spell checking, printing or plugins.
+- The tab width is fixed at 4 columns, and tabs are always inserted as tab
+  characters.
 
 ## Development
 
