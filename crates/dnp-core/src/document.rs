@@ -89,16 +89,16 @@ pub struct TextChange {
 }
 
 /// Applies `f` to the table and logs it as a change of `start..start+old_len`;
-/// bookmarks move with their lines.
+/// bookmarks and folded lines move with their lines.
 fn tracked(
     table: &mut PieceTable,
     log: &mut Option<Vec<TextChange>>,
-    marks: &mut BTreeSet<usize>,
+    marks: [&mut BTreeSet<usize>; 2],
     start: usize,
     old_len: usize,
     f: impl FnOnce(&mut PieceTable),
 ) {
-    if log.is_none() && marks.is_empty() {
+    if log.is_none() && marks.iter().all(|m| m.is_empty()) {
         return f(table);
     }
     let pos = |t: &PieceTable, at: usize| {
@@ -110,8 +110,10 @@ fn tracked(
     f(table);
     let new_end = start + old_len + table.len() - len_before;
     let new_end_pos = pos(table, new_end);
-    if !marks.is_empty() {
-        *marks = move_marks(marks, start_pos, old_end_pos.0, new_end_pos.0);
+    for m in marks {
+        if !m.is_empty() {
+            *m = move_marks(m, start_pos, old_end_pos.0, new_end_pos.0);
+        }
     }
     let Some(log) = log else { return };
     log.push(TextChange {
@@ -201,6 +203,9 @@ pub struct Document {
     pub line_ending: LineEnding,
     /// Bookmarked lines (0-based).
     marks: BTreeSet<usize>,
+    /// Header lines of folded blocks (0-based).
+    folded: BTreeSet<usize>,
+    fold_rev: u64,
     /// Name shown while the document has no file ("new 1").
     untitled: String,
 }
@@ -288,6 +293,8 @@ impl Document {
             table: None,
             history: History::new(),
             marks: BTreeSet::new(),
+            folded: BTreeSet::new(),
+            fold_rev: 0,
             untitled: "new".to_owned(),
             save_job: None,
             changes: None,
@@ -470,7 +477,7 @@ impl Document {
         tracked(
             table,
             &mut self.changes,
-            &mut self.marks,
+            [&mut self.marks, &mut self.folded],
             range.start,
             range.len(),
             |t| {
@@ -533,7 +540,7 @@ impl Document {
         tracked(
             table,
             &mut self.changes,
-            &mut self.marks,
+            [&mut self.marks, &mut self.folded],
             start,
             old_len,
             |t| {
@@ -562,7 +569,7 @@ impl Document {
         tracked(
             table,
             &mut self.changes,
-            &mut self.marks,
+            [&mut self.marks, &mut self.folded],
             e.pos,
             e.inserted.len(),
             |t| {
@@ -580,7 +587,7 @@ impl Document {
         tracked(
             table,
             &mut self.changes,
-            &mut self.marks,
+            [&mut self.marks, &mut self.folded],
             e.pos,
             e.removed.len(),
             |t| {
@@ -626,6 +633,37 @@ impl Document {
             let before = self.marks.range(..line).next_back();
             before.or_else(|| self.marks.iter().next_back()).copied()
         }
+    }
+
+    // ----- folds -------------------------------------------------------------
+
+    /// Header lines of folded blocks (0-based); they move with their lines.
+    pub fn folded(&self) -> &BTreeSet<usize> {
+        &self.folded
+    }
+
+    pub fn is_folded(&self, line: usize) -> bool {
+        self.folded.contains(&line)
+    }
+
+    pub fn set_folded(&mut self, line: usize, folded: bool) {
+        let changed = if folded {
+            self.folded.insert(line)
+        } else {
+            self.folded.remove(&line)
+        };
+        self.fold_rev += u64::from(changed);
+    }
+
+    pub fn set_all_folded(&mut self, lines: impl IntoIterator<Item = usize>) {
+        self.folded = lines.into_iter().collect();
+        self.fold_rev += 1;
+    }
+
+    /// Changes whenever folds are set or cleared (edits that move them
+    /// change [`state`](Self::state) instead).
+    pub fn fold_rev(&self) -> u64 {
+        self.fold_rev
     }
 
     /// Ends the current typing run (call on cursor jumps, focus changes...).
@@ -955,6 +993,19 @@ mod tests {
         fs::set_permissions(&old, fs::Permissions::from_mode(0o640)).unwrap();
         doc.save_as(&old).unwrap();
         assert_eq!(mode(&old), 0o640);
+    }
+
+    #[test]
+    fn folds_move_with_their_lines() {
+        let mut doc = doc_from("a\nb\nc\nd\n");
+        doc.set_folded(2, true);
+        let rev = doc.fold_rev();
+        doc.replace(0..0, b"x\ny\n");
+        assert!(doc.is_folded(4) && !doc.is_folded(2));
+        // Moving with edits changes the text state, not the fold revision.
+        assert_eq!(doc.fold_rev(), rev);
+        doc.set_folded(4, false);
+        assert!(doc.folded().is_empty() && doc.fold_rev() > rev);
     }
 
     #[test]

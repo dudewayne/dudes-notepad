@@ -20,6 +20,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use dnp_core::folds::Regions;
 use dnp_core::job::{Job, JobStatus};
 pub use dnp_core::lines::Comment;
 use dnp_core::piece_table::Snapshot;
@@ -175,6 +176,30 @@ impl Lang {
             _ => return None,
         };
         Some(Comment { start, end })
+    }
+
+    /// The language's keywords and other fixed words, for completion: the
+    /// quoted words of its highlight queries ("fn", "while", "self"…).
+    pub fn keywords(&self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        for q in (self.queries)() {
+            let mut rest = q;
+            while let Some(a) = rest.find('"') {
+                let after = &rest[a + 1..];
+                let Some(b) = after.find('"') else { break };
+                let w = &after[..b];
+                if w.len() >= 2
+                    && w.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && w.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                {
+                    out.push(w);
+                }
+                rest = &after[b + 1..];
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 
     /// Larger documents in this language are not highlighted.
@@ -571,6 +596,8 @@ struct Parsed {
     layers: Vec<Layer>,
     /// How many layers were parsed anew (the rest were kept).
     fresh: usize,
+    /// Blocks that can fold, from the main tree.
+    folds: Regions,
 }
 
 /// Moves `r` along with an edit (exact outside the edit, approximate in it).
@@ -612,6 +639,8 @@ pub struct Syntax {
     error: Option<String>,
     /// Bumped whenever `tree` changes; part of the span cache key.
     generation: u64,
+    /// Blocks that can fold, from the last finished parse.
+    folds: Option<Arc<Regions>>,
     cache: Option<(u64, Range<usize>, Arc<[Span]>)>,
     cursor: QueryCursor,
 }
@@ -636,6 +665,7 @@ impl Syntax {
             dirty: true,
             error: None,
             generation: 0,
+            folds: None,
             cache: None,
             cursor,
         }
@@ -643,6 +673,12 @@ impl Syntax {
 
     pub fn lang(&self) -> &'static Lang {
         self.lang
+    }
+
+    /// Blocks that can fold, once the first parse finished. Edits since
+    /// the last parse may have moved them a little until the next one.
+    pub fn folds(&self) -> Option<Arc<Regions>> {
+        self.folds.clone()
     }
 
     pub fn is_parsing(&self) -> bool {
@@ -689,6 +725,7 @@ impl Syntax {
                     self.tree = Some(parsed.tree);
                     self.layers = parsed.layers;
                     self.fresh = parsed.fresh;
+                    self.folds = Some(Arc::new(parsed.folds));
                     // Only edits made since the job started count now.
                     self.touched.clear();
                     self.edit_log.clear();
@@ -953,11 +990,53 @@ fn parse(
         )?,
     }
     layers.sort_by_key(|l| l.range.start);
+    let folds = fold_regions(&tree, cancel)?;
     Ok(Parsed {
         tree,
         layers,
         fresh: reuse.fresh.get(),
+        folds,
     })
+}
+
+/// Blocks that can fold: every named node spanning lines, the root aside
+/// (functions, blocks, classes, elements, Markdown sections…).
+fn fold_regions(tree: &Tree, cancel: &std::sync::atomic::AtomicBool) -> Result<Regions, String> {
+    let mut pairs = Vec::new();
+    let mut c = tree.walk();
+    let mut seen = 0u32;
+    'walk: loop {
+        let node = c.node();
+        let start = node.start_position().row;
+        let e = node.end_position();
+        // A node ending at the start of a line (with its line break) ends
+        // on the line before.
+        let end = if e.column == 0 {
+            e.row.saturating_sub(1)
+        } else {
+            e.row
+        };
+        if end > start && node.is_named() && c.depth() > 0 {
+            pairs.push((start, end));
+        }
+        // Only nodes spanning lines can hold nodes that do.
+        if end > start && c.goto_first_child() {
+            continue;
+        }
+        loop {
+            if c.goto_next_sibling() {
+                break;
+            }
+            if !c.goto_parent() {
+                break 'walk;
+            }
+        }
+        seen += 1;
+        if seen.is_multiple_of(4096) && cancel.load(Ordering::Relaxed) {
+            return Err("parsing was cancelled".to_owned());
+        }
+    }
+    Ok(Regions::new(pairs))
 }
 
 fn bytes(r: &tree_sitter::Range) -> Range<usize> {
@@ -1239,6 +1318,35 @@ mod tests {
         }
         assert_eq!(by_name("Rust").unwrap().comment().unwrap().start, "//");
         assert_eq!(by_name("CSS").unwrap().comment().unwrap().end, "*/");
+    }
+
+    #[test]
+    fn keywords_come_from_the_queries() {
+        let k = by_name("Rust").unwrap().keywords();
+        for w in ["fn", "while", "impl", "struct"] {
+            assert!(k.contains(&w), "{w}");
+        }
+        assert!(!k.iter().any(|w| w.contains(['^', '[', ' '])));
+    }
+
+    #[test]
+    fn syntax_folds_cover_blocks() {
+        let src = "fn main() {\n    if x {\n        y();\n    }\n}\n\nstruct S;\n";
+        let mut d = doc(src);
+        let mut s = Syntax::new(by_name("Rust").unwrap(), &mut d);
+        settle(&mut s, &mut d);
+        let f = s.folds().unwrap();
+        // The function (0-4) and the if (1-3); "struct S;" is one line.
+        assert_eq!(f.end_of(0), Some(4));
+        assert_eq!(f.end_of(1), Some(3));
+        assert_eq!(f.end_of(6), None);
+        // Markdown sections end before the next heading.
+        let mut d = doc("# A\ntext\n\n# B\nmore\n");
+        let mut s = Syntax::new(by_name("Markdown").unwrap(), &mut d);
+        settle(&mut s, &mut d);
+        let f = s.folds().unwrap();
+        assert_eq!(f.end_of(0), Some(2));
+        assert_eq!(f.end_of(3), Some(4));
     }
 
     #[test]

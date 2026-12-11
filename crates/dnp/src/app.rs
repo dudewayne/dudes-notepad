@@ -12,8 +12,9 @@ use dnp_core::lines::LineOp;
 use dnp_core::{Document, SaveOutcome, Source};
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 
-use crate::editor::{self, EditorState};
+use crate::editor::{self, EditorState, FoldOp};
 use crate::settings::{SessionFile, Settings, ThemeChoice, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use dnp_core::folds::IndentFolds;
 use dnp_syntax::{Lang, Syntax};
 
 mod about;
@@ -25,6 +26,7 @@ mod quick;
 mod search;
 mod toolbar;
 mod unsaved;
+mod words;
 use search::{Action, SearchPanel, SearchUi};
 
 /// How long status-bar messages stay visible.
@@ -56,6 +58,14 @@ struct Tab {
     backed_up: Option<unsaved::BackupKey>,
     /// Restored text waiting for the document to become editable.
     pending: Option<unsaved::Pending>,
+    /// Fold regions by indentation (for text without a syntax tree).
+    indent_folds: IndentFolds,
+    /// In the right-hand view of a split window.
+    right: bool,
+    /// A clone in the other view, showing the same document.
+    twin: Option<TabId>,
+    /// The document is with the twin (this tab holds an empty stand-in).
+    away: bool,
 }
 
 /// The language the user picked for a tab.
@@ -152,6 +162,8 @@ enum DialogReply {
     },
     /// Folder for Find in Files.
     Folder(Option<PathBuf>),
+    /// How printing ended.
+    Printed(String),
 }
 
 pub struct DnpApp {
@@ -179,12 +191,16 @@ pub struct DnpApp {
     no_session: bool,
     /// The look applied (see `apply_theme`).
     shade: crate::appearance::Shade,
-    /// The tab bar's scroll position as last shown.
-    tab_scroll: TabScroll,
-    /// An offset for the tab bar to scroll to (its arrow buttons).
-    tab_scroll_to: Option<f32>,
-    /// The active tab the tab bar last scrolled into view.
-    tab_shown: Option<TabId>,
+    /// The tab bars' scroll positions as last shown (left, right view).
+    tab_scroll: [TabScroll; 2],
+    /// An offset for a tab bar to scroll to (its arrow buttons).
+    tab_scroll_to: [Option<f32>; 2],
+    /// The tab each tab bar last scrolled into view.
+    tab_shown: [Option<TabId>; 2],
+    /// With the window split: the tab shown in the view without the focus.
+    other: Option<TabId>,
+    /// The active tab when the views were last settled.
+    settled: Option<TabId>,
     /// File → Save All is asking for names of new files, one by one.
     saving_all: bool,
     allow_close: bool,
@@ -193,6 +209,8 @@ pub struct DnpApp {
     settings: Settings,
     search: SearchUi,
     quick: quick::QuickSearch,
+    /// Words for completion.
+    words: words::Words,
     macros: macros::Macros,
     /// Files dropped under Wayland (winit only reports them on X11).
     wayland_drops: Option<crate::wayland_dnd::Drops>,
@@ -239,15 +257,18 @@ impl DnpApp {
             no_session,
             // Not a real shade yet: `apply_theme` sets the visuals first time.
             shade: crate::appearance::Shade::Light,
-            tab_scroll: TabScroll::default(),
-            tab_scroll_to: None,
-            tab_shown: None,
+            tab_scroll: Default::default(),
+            tab_scroll_to: [None; 2],
+            tab_shown: [None; 2],
+            other: None,
+            settled: None,
             saving_all: false,
             allow_close: false,
             dialog: None,
             settings,
             search: SearchUi::default(),
             quick: quick::QuickSearch::default(),
+            words: words::Words::default(),
             macros: macros::Macros::default(),
             wayland_drops: wayland_drops(cc),
             last_disk_check: std::time::Instant::now(),
@@ -449,6 +470,10 @@ impl DnpApp {
             backup: None,
             backed_up: None,
             pending: None,
+            indent_folds: IndentFolds::default(),
+            right: self.tabs.get(self.active).is_some_and(|t| t.right),
+            twin: None,
+            away: false,
         });
         self.active = self.tabs.len() - 1;
     }
@@ -545,6 +570,7 @@ impl DnpApp {
                     self.open(p);
                 }
             }
+            DialogReply::Printed(msg) => self.notify(msg),
             DialogReply::SaveAs {
                 tab,
                 then_close,
@@ -559,7 +585,29 @@ impl DnpApp {
 
     // ----- saving ----------------------------------------------------------
 
+    /// Prints the active tab: the desktop's print dialog, then the printer.
+    fn print(&mut self) {
+        let doc = &self.tabs[self.active].doc;
+        if !doc.is_ready() {
+            self.notify("Wait until the file has loaded to print it");
+            return;
+        }
+        if doc.len() > crate::print::MAX_BYTES {
+            self.notify(format!(
+                "Too large to print (over {})",
+                human_size(crate::print::MAX_BYTES)
+            ));
+            return;
+        }
+        let snap = doc.snapshot();
+        let title = doc.display_name();
+        if self.spawn_dialog(move || DialogReply::Printed(crate::print::print(snap, &title))) {
+            self.notify("Preparing to print…");
+        }
+    }
+
     fn save(&mut self, i: usize, then_close: bool) {
+        let i = self.holder(i);
         match self.tabs[i].doc.path() {
             Some(p) => self.start_save(i, p.to_owned(), then_close),
             None => self.save_as(i, then_close),
@@ -567,6 +615,7 @@ impl DnpApp {
     }
 
     fn save_as(&mut self, i: usize, then_close: bool) {
+        let i = self.holder(i);
         let tab = self.tabs[i].id;
         let doc = &self.tabs[i].doc;
         let name = doc.display_name();
@@ -585,6 +634,7 @@ impl DnpApp {
     }
 
     fn start_save(&mut self, i: usize, path: PathBuf, then_close: bool) {
+        let i = self.holder(i);
         let repaint = self.repaint_fn();
         match self.tabs[i].doc.start_save(path, repaint) {
             Ok(()) => self.tabs[i].close_after_save |= then_close,
@@ -643,6 +693,12 @@ impl DnpApp {
 
     /// Closes tab `i`, asking first if it has unsaved changes.
     fn request_close(&mut self, i: usize) {
+        if self.tabs[i].twin.is_some() && !self.tabs[self.holder(i)].doc.is_saving() {
+            // The document stays open in the other view.
+            self.close(i);
+            return;
+        }
+        let i = self.holder(i);
         let tab = &mut self.tabs[i];
         if tab.doc.is_saving() {
             tab.close_after_save = true;
@@ -655,15 +711,35 @@ impl DnpApp {
     }
 
     fn close(&mut self, i: usize) {
+        // A clone closes alone: its twin keeps the document.
+        if let Some(j) = self.tabs[i].twin.and_then(|t| self.index_of(t)) {
+            if !self.tabs[i].away {
+                self.swap_doc(j, i);
+            }
+            self.tabs[j].twin = None;
+        }
         self.forget_backup(i);
-        self.tabs.remove(i);
+        let closed = self.tabs.remove(i);
         if self.tabs.is_empty() {
             self.push_tab(Document::new_empty());
         }
+        let was_active = self.active == i;
         if self.active > i {
             self.active -= 1;
         }
         self.active = self.active.min(self.tabs.len() - 1);
+        if was_active {
+            // The neighbour in the same view; with none left there, the
+            // other view's tab (the split closes).
+            let side = (0..self.tabs.len())
+                .filter(|&k| self.tabs[k].right == closed.right)
+                .min_by_key(|&k| (k < i, k.abs_diff(i)));
+            let other = self.other.and_then(|id| self.index_of(id));
+            if let Some(k) = side.or(other) {
+                self.active = k;
+            }
+        }
+        self.settle_views();
         self.tab().view.focus();
     }
 
@@ -691,20 +767,159 @@ impl DnpApp {
         self.to_close = self.tabs.iter().map(|t| t.id).collect();
     }
 
-    /// Closes every tab but tab `keep`.
+    /// Closes every tab but tab `keep` in its view.
     fn close_others(&mut self, keep: usize) {
-        let keep = self.tabs[keep].id;
+        let (keep, side) = (self.tabs[keep].id, self.tabs[keep].right);
         self.to_close = self
             .tabs
             .iter()
+            .filter(|t| t.right == side && t.id != keep)
             .map(|t| t.id)
-            .filter(|&id| id != keep)
             .collect();
     }
 
-    /// Closes the tabs to the right of tab `i`.
+    /// Closes the tabs to the right of tab `i` in its view.
     fn close_to_the_right(&mut self, i: usize) {
-        self.to_close = self.tabs[i + 1..].iter().map(|t| t.id).collect();
+        let side = self.tabs[i].right;
+        self.to_close = self.tabs[i + 1..]
+            .iter()
+            .filter(|t| t.right == side)
+            .map(|t| t.id)
+            .collect();
+    }
+
+    // ----- split view ------------------------------------------------------
+
+    /// Whether the window is split: there are tabs in both views.
+    fn split(&self) -> bool {
+        self.tabs.iter().any(|t| t.right) && self.tabs.iter().any(|t| !t.right)
+    }
+
+    /// The tab holding tab `i`'s document: `i`, or its clone.
+    fn holder(&self, i: usize) -> usize {
+        match self.tabs[i].twin.and_then(|t| self.index_of(t)) {
+            Some(j) if self.tabs[i].away => j,
+            _ => i,
+        }
+    }
+
+    /// Gives the document of tabs `from` and `to` (clones) to `to`: what
+    /// belongs to the document goes along; each keeps its own view.
+    fn swap_doc(&mut self, from: usize, to: usize) {
+        let (a, b) = if from < to {
+            let (x, y) = self.tabs.split_at_mut(to);
+            (&mut x[from], &mut y[0])
+        } else {
+            let (x, y) = self.tabs.split_at_mut(from);
+            (&mut y[0], &mut x[to])
+        };
+        std::mem::swap(a, b);
+        std::mem::swap(&mut a.id, &mut b.id);
+        std::mem::swap(&mut a.view, &mut b.view);
+        std::mem::swap(&mut a.right, &mut b.right);
+        std::mem::swap(&mut a.twin, &mut b.twin);
+        (a.away, b.away) = (true, false);
+    }
+
+    /// Brings tab `i`'s document to it from its clone.
+    fn hold_doc(&mut self, i: usize) {
+        let h = self.holder(i);
+        if h != i {
+            self.swap_doc(h, i);
+        }
+    }
+
+    /// Keeps the views consistent after the active tab changed: one view
+    /// left means no split; going to the other view makes the tab left
+    /// there its shown tab; the active tab holds its document.
+    fn settle_views(&mut self) {
+        if !self.split() {
+            for t in &mut self.tabs {
+                t.right = false;
+            }
+            self.other = None;
+        } else {
+            let side = self.tabs[self.active].right;
+            if let Some(prev) = self.settled.and_then(|id| self.index_of(id))
+                && self.tabs[prev].right != side
+            {
+                self.other = Some(self.tabs[prev].id);
+            }
+            let ok = self
+                .other
+                .and_then(|id| self.index_of(id))
+                .is_some_and(|k| self.tabs[k].right != side);
+            if !ok {
+                self.other = self.tabs.iter().find(|t| t.right != side).map(|t| t.id);
+            }
+        }
+        self.hold_doc(self.active);
+        self.settled = Some(self.tabs[self.active].id);
+    }
+
+    /// Makes tab `i` the active one (in its view) and gives it the focus.
+    fn select(&mut self, i: usize) {
+        self.active = i;
+        self.settle_views();
+        self.tab().view.focus();
+    }
+
+    /// Moves tab `i` to the other view, where it becomes active.
+    fn move_to_other_view(&mut self, i: usize) {
+        let from = self.tabs[i].right;
+        let stays = (0..self.tabs.len())
+            .filter(|&k| k != i && self.tabs[k].right == from)
+            .min_by_key(|&k| k.abs_diff(i));
+        self.tabs[i].right = !from;
+        self.active = i;
+        self.settled = Some(self.tabs[i].id);
+        self.other = stays.map(|k| self.tabs[k].id);
+        self.settle_views();
+        self.tab().view.focus();
+    }
+
+    /// Opens tab `i`'s document in the other view too.
+    fn clone_to_other_view(&mut self, i: usize) {
+        let i = self.holder(i);
+        if self.tabs[i].twin.is_some() {
+            return;
+        }
+        self.next_id += 1;
+        let src = &self.tabs[i];
+        let mut view = EditorState::default();
+        view.restore(src.view.cursor, src.view.top_line());
+        let clone = Tab {
+            id: self.next_id,
+            doc: Document::new_empty(),
+            view,
+            close_after_save: false,
+            lang: src.lang,
+            untitled: None,
+            syntax: None,
+            disk_notice: None,
+            lost_warned: false,
+            backup: None,
+            backed_up: None,
+            pending: None,
+            indent_folds: IndentFolds::default(),
+            right: !src.right,
+            twin: Some(src.id),
+            away: true,
+        };
+        let id = src.id;
+        self.tabs[i].twin = Some(clone.id);
+        self.tabs.push(clone);
+        self.active = self.tabs.len() - 1;
+        self.settled = Some(self.tabs[self.active].id);
+        self.other = Some(id);
+        self.settle_views();
+        self.tab().view.focus();
+    }
+
+    /// The label and file of tab `i` (a clone's come from its twin).
+    fn tab_label(&self, i: usize) -> (String, Option<PathBuf>) {
+        let t = &self.tabs[self.holder(i)];
+        (t.label(), t.doc.path().map(ToOwned::to_owned))
     }
 
     /// Moves tab `from` to position `to`; the active tab stays active.
@@ -801,7 +1016,7 @@ impl DnpApp {
         if self.no_session {
             return;
         }
-        let in_session = |t: &&Tab| t.doc.path().is_some() || t.backup.is_some();
+        let in_session = |t: &&Tab| !t.away && (t.doc.path().is_some() || t.backup.is_some());
         self.settings.session = self
             .tabs
             .iter()
@@ -880,10 +1095,12 @@ impl DnpApp {
         if pressed(cmd(Key::N)) {
             self.push_tab(Document::new_empty());
         }
-        if pressed(cmd_shift(Key::F)) {
+        // With Alt, Ctrl+F folds (in the editor): egui would match it here.
+        let alt = ui.input(|i| i.modifiers.alt);
+        if !alt && pressed(cmd_shift(Key::F)) {
             self.open_search(SearchPanel::Files);
         }
-        if pressed(cmd(Key::F)) {
+        if !alt && pressed(cmd(Key::F)) {
             self.open_search(SearchPanel::Find);
         }
         if pressed(cmd(Key::H)) {
@@ -918,6 +1135,9 @@ impl DnpApp {
         if pressed(cmd_shift(Key::P)) {
             self.play_macro(ui, Some(1));
         }
+        if pressed(cmd(Key::P)) {
+            self.print();
+        }
         if pressed(cmd(Key::O)) {
             self.open_dialog();
         }
@@ -950,11 +1170,17 @@ impl DnpApp {
         if pressed(KeyboardShortcut::new(Modifiers::NONE, Key::F2)) {
             self.jump_to_bookmark(true);
         }
+        // Ctrl+Tab goes through the tabs of the view with the focus.
+        let side = self.tabs[self.active].right;
+        let ring: Vec<usize> = (0..self.tabs.len())
+            .filter(|&i| self.tabs[i].right == side)
+            .collect();
+        let at = ring.iter().position(|&i| i == self.active).unwrap_or(0);
         if pressed(cmd_shift(Key::Tab)) {
-            self.active = (self.active + self.tabs.len() - 1) % self.tabs.len();
+            self.active = ring[(at + ring.len() - 1) % ring.len()];
         }
         if pressed(cmd(Key::Tab)) {
-            self.active = (self.active + 1) % self.tabs.len();
+            self.active = ring[(at + 1) % ring.len()];
         }
     }
 
@@ -981,6 +1207,10 @@ impl DnpApp {
                 }
                 if ui.button("Save All").clicked() {
                     self.save_all();
+                }
+                ui.separator();
+                if item(ui, "Print…", "Ctrl+P") {
+                    self.print();
                 }
                 ui.separator();
                 if item(ui, "Close", "Ctrl+W") {
@@ -1100,6 +1330,18 @@ impl DnpApp {
                     .on_hover_text("A bar under the text that finds as you type (Ctrl+Alt+I)");
                 ui.checkbox(&mut self.settings.word_wrap, "Word Wrap   Alt+Z")
                     .on_hover_text("Wrap long lines at the window edge");
+                ui.menu_button("Folding", |ui| {
+                    let view = &mut self.tabs[self.active].view;
+                    let mut fold = |ui: &mut egui::Ui, label: &str, keys: &str, op| {
+                        if item(ui, label, keys) {
+                            view.queue_fold_command(op);
+                        }
+                    };
+                    fold(ui, "Fold All", "Alt+0", FoldOp::FoldAll);
+                    fold(ui, "Unfold All", "Alt+Shift+0", FoldOp::UnfoldAll);
+                    fold(ui, "Fold Current Block", "Ctrl+Alt+F", FoldOp::Fold);
+                    fold(ui, "Unfold Current Block", "Ctrl+Alt+Shift+F", FoldOp::Unfold);
+                });
                 ui.menu_button("Show Symbol", |ui| {
                     let s = &mut self.settings;
                     ui.checkbox(&mut s.show_whitespace, "Show Whitespace and Tab")
@@ -1218,7 +1460,21 @@ impl DnpApp {
         }
     }
 
-    fn tab_bar(&mut self, ui: &mut egui::Ui) {
+    /// The tab bar of the left view (`right` false; the only one unless
+    /// split) or the right one.
+    fn tab_bar(&mut self, ui: &mut egui::Ui, right: bool) {
+        let v = usize::from(right);
+        // This view's tabs (indices into `tabs`), and the one it shows.
+        let ids: Vec<usize> = (0..self.tabs.len())
+            .filter(|&i| self.tabs[i].right == right)
+            .collect();
+        let shown = if self.tabs[self.active].right == right {
+            Some(self.active)
+        } else {
+            self.other.and_then(|id| self.index_of(id))
+        };
+        let split = self.split();
+        let labels: Vec<_> = ids.iter().map(|&i| self.tab_label(i)).collect();
         let mut close = None;
         let mut select = None;
         let mut command = None;
@@ -1233,9 +1489,9 @@ impl DnpApp {
         // Tabs that do not fit scroll with the mouse wheel or the arrow
         // buttons at the right end; there is no scroll bar.
         let mut step = None;
-        let scroll = self.tab_scroll;
-        let reveal = self.tabs.get(self.active).map(|t| t.id);
-        let reveal = (reveal != self.tab_shown).then_some(reveal).flatten();
+        let scroll = self.tab_scroll[v];
+        let reveal = shown.map(|i| self.tabs[i].id);
+        let reveal = (reveal != self.tab_shown[v]).then_some(reveal).flatten();
         let layout = egui::Layout::right_to_left(egui::Align::Center);
         let out = ui
             .with_layout(layout, |ui| {
@@ -1263,27 +1519,30 @@ impl DnpApp {
                             drag: egui::scroll_area::DragScroll::Never,
                             ..egui::scroll_area::ScrollSource::ALL
                         });
-                    if let Some(x) = self.tab_scroll_to.take() {
+                    if let Some(x) = self.tab_scroll_to[v].take() {
                         area = area.horizontal_scroll_offset(x);
                     }
                     area.show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = TAB_GAP;
                             // Each tab's area (label and close button), for dropping.
-                            let mut spots = Vec::with_capacity(self.tabs.len());
+                            let mut spots = Vec::with_capacity(ids.len());
                             let mut dragging = None;
-                            let last = self.tabs.len() - 1;
-                            for (i, tab) in self.tabs.iter().enumerate() {
-                                let (r, x) = tab_button(ui, &tab.label(), i == self.active);
+                            let last = ids.len() - 1;
+                            let shown_k = ids.iter().position(|&i| Some(i) == shown);
+                            for (k, &i) in ids.iter().enumerate() {
+                                let tab = &self.tabs[i];
+                                let (label, file) = &labels[k];
+                                let (r, x) = tab_button(ui, label, Some(i) == shown);
                                 spots.push(r.rect);
                                 if Some(tab.id) == reveal {
                                     ui.scroll_to_rect(r.rect, None);
                                 }
                                 if r.dragged() || r.drag_stopped() {
-                                    dragging = Some((i, r.drag_stopped()));
+                                    dragging = Some((k, r.drag_stopped()));
                                 }
                                 r.context_menu(|ui| {
-                                    let path = tab.doc.path().is_some();
+                                    let path = file.is_some();
                                     let mut entry = |ui: &mut egui::Ui, label, cmd, on: bool| {
                                         if ui.add_enabled(on, egui::Button::new(label)).clicked() {
                                             command = Some((cmd, i));
@@ -1295,7 +1554,22 @@ impl DnpApp {
                                         ui,
                                         "Close to the Right",
                                         TabCommand::CloseRight,
-                                        i < last,
+                                        k < last,
+                                    );
+                                    ui.separator();
+                                    // Moving the only tab of an unsplit window
+                                    // would leave this view empty.
+                                    entry(
+                                        ui,
+                                        "Move to Other View",
+                                        TabCommand::MoveOther,
+                                        split || last > 0,
+                                    );
+                                    entry(
+                                        ui,
+                                        "Clone to Other View",
+                                        TabCommand::CloneOther,
+                                        tab.twin.is_none(),
                                     );
                                     ui.separator();
                                     entry(ui, "Copy Path", TabCommand::CopyPath, path);
@@ -1306,7 +1580,7 @@ impl DnpApp {
                                         path,
                                     );
                                 });
-                                let r = match tab.doc.path() {
+                                let r = match file {
                                     Some(p) => r.on_hover_text(p.display().to_string()),
                                     None => r,
                                 };
@@ -1317,7 +1591,7 @@ impl DnpApp {
                                     close = Some(i);
                                 }
                                 // A thin divider, left out next to the active tab.
-                                if i < last && i != self.active && i + 1 != self.active {
+                                if k < last && Some(k) != shown_k && Some(k + 1) != shown_k {
                                     let rect =
                                         r.rect.shrink2(egui::vec2(0.0, r.rect.height() * 0.2));
                                     ui.painter().vline(
@@ -1346,8 +1620,10 @@ impl DnpApp {
                                         egui::Stroke::new(2.0, ui.visuals().selection.bg_fill),
                                     );
                                     if dropped {
-                                        moved =
-                                            Some((from, if slot > from { slot - 1 } else { slot }));
+                                        // Before tab `slot` of this view, or after its last.
+                                        let to = ids.get(slot).copied().unwrap_or(ids[last] + 1);
+                                        let from = ids[from];
+                                        moved = Some((from, if to > from { to - 1 } else { to }));
                                     }
                                 }
                             }
@@ -1357,7 +1633,7 @@ impl DnpApp {
                 .inner
             })
             .inner;
-        self.tab_shown = reveal.or(self.tab_shown);
+        self.tab_shown[v] = reveal.or(self.tab_shown[v]);
         let now = TabScroll {
             offset: out.state.clamped_offset().x,
             max: (out.content_size.x - out.inner_rect.width()).max(0.0),
@@ -1366,17 +1642,16 @@ impl DnpApp {
         // The arrows take room when they appear: lay out again, and show
         // the active tab again in the narrower bar.
         if now.overflows() != scroll.overflows() {
-            self.tab_shown = None;
+            self.tab_shown[v] = None;
             ui.ctx().request_repaint();
         }
-        self.tab_scroll = now;
+        self.tab_scroll[v] = now;
         if let Some(dir) = step {
-            self.tab_scroll_to = Some((now.offset + dir * now.width * 0.6).clamp(0.0, now.max));
+            self.tab_scroll_to[v] = Some((now.offset + dir * now.width * 0.6).clamp(0.0, now.max));
             ui.ctx().request_repaint();
         }
         if let Some(i) = select {
-            self.active = i;
-            self.tab().view.focus();
+            self.select(i);
         }
         if let Some((from, to)) = moved {
             self.move_tab(from, to);
@@ -1388,13 +1663,68 @@ impl DnpApp {
             self.run_tab_command(ui, cmd, i);
         }
         if background.double_clicked() {
+            // The new tab goes into this view.
+            if let Some(&i) = ids.first() {
+                self.select(i);
+            }
             self.push_tab(Document::new_empty());
         }
     }
 
+    /// Draws tab `i` (which holds its document) in `ui`.
+    fn show_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        i: usize,
+        highlight: Option<&dnp_core::search::Regex>,
+        recording: &mut Option<Vec<egui::Event>>,
+    ) -> egui::Response {
+        let repaint = self.repaint_fn();
+        let repaint_folds = self.repaint_fn();
+        let shade = crate::appearance::Shade::of(self.settings.theme, ui.visuals().dark_mode);
+        let settings = &self.settings;
+        let tab = &mut self.tabs[i];
+        tab.view.pane = u8::from(tab.right);
+        tab.view.column_mode = settings.column_mode;
+        tab.view.smart_highlight = settings.smart_highlight;
+        tab.view.auto_complete = settings.auto_complete;
+        tab.view.words = std::sync::Arc::clone(&self.words.list);
+        tab.view.word_wrap = settings.word_wrap;
+        tab.view.show_whitespace = settings.show_whitespace;
+        tab.view.show_eol = settings.show_eol;
+        tab.view.comment = tab.wanted_lang().and_then(Lang::comment);
+        tab.view.shade = shade;
+        let colors = settings.colors_of(shade);
+        if tab.view.colors != *colors {
+            tab.view.colors = colors.clone();
+        }
+        tab.view.zoom = f32::from(settings.zoom) / 100.0;
+        tab.refresh_syntax();
+        if let Some(syntax) = &mut tab.syntax {
+            syntax.update(&mut tab.doc, repaint);
+        }
+        // Folds follow the syntax tree once parsed, else indentation.
+        tab.view.fold_regions = match tab.syntax.as_ref().and_then(|s| s.folds()) {
+            Some(r) => r,
+            None => tab.indent_folds.update(&tab.doc, repaint_folds),
+        };
+        tab.view.recorder = recording.take();
+        let r = editor::show(
+            ui,
+            &mut tab.doc,
+            &mut tab.view,
+            highlight,
+            tab.syntax.as_mut(),
+        );
+        *recording = tab.view.recorder.take();
+        r
+    }
+
     fn run_tab_command(&mut self, ui: &egui::Ui, cmd: TabCommand, i: usize) {
-        let path = self.tabs[i].doc.path().map(ToOwned::to_owned);
+        let path = self.tab_label(i).1;
         match cmd {
+            TabCommand::MoveOther => self.move_to_other_view(i),
+            TabCommand::CloneOther => self.clone_to_other_view(i),
             TabCommand::Close => self.request_close(i),
             TabCommand::CloseOthers => self.close_others(i),
             TabCommand::CloseRight => self.close_to_the_right(i),
@@ -1573,6 +1903,7 @@ impl eframe::App for DnpApp {
         }
         self.poll_dialog();
         self.poll_search();
+        self.update_words();
         self.check_disk(ui.ctx());
         let dropped: Vec<PathBuf> = ui.input(|i| {
             i.raw
@@ -1597,12 +1928,14 @@ impl eframe::App for DnpApp {
             self.open(p);
         }
 
+        self.settle_views();
         self.handle_exit(ui);
         self.step_bulk_actions();
         self.esc_closes_window(ui);
         if self.prompt.is_none() {
             self.handle_shortcuts(ui);
         }
+        self.settle_views();
 
         let tab = &self.tabs[self.active];
         let star = if tab.doc.is_modified() { "*" } else { "" };
@@ -1617,47 +1950,76 @@ impl eframe::App for DnpApp {
         if self.settings.show_toolbar {
             egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         }
-        egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
+        let split = self.split();
+        if !split {
+            egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui, false));
+        }
         self.disk_bar(ui);
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         self.quick_search_bar(ui);
         self.results_panel(ui);
+        // Menus may have changed the active tab (or which view it is in).
+        self.settle_views();
+        let split = self.split();
         let highlight = self.search.highlight().or_else(|| self.quick.highlight());
-        let repaint = self.repaint_fn();
-        let tab = &mut self.tabs[self.active];
-        tab.view.column_mode = self.settings.column_mode;
-        tab.view.smart_highlight = self.settings.smart_highlight;
-        tab.view.word_wrap = self.settings.word_wrap;
-        tab.view.show_whitespace = self.settings.show_whitespace;
-        tab.view.show_eol = self.settings.show_eol;
-        tab.view.comment = tab.wanted_lang().and_then(Lang::comment);
-        let shade = crate::appearance::Shade::of(self.settings.theme, ui.visuals().dark_mode);
-        tab.view.shade = shade;
-        let colors = self.settings.colors_of(shade);
-        if tab.view.colors != *colors {
-            tab.view.colors = colors.clone();
-        }
-        tab.view.zoom = f32::from(self.settings.zoom) / 100.0;
-        tab.refresh_syntax();
-        if let Some(syntax) = &mut tab.syntax {
-            syntax.update(&mut tab.doc, repaint);
-        }
         let mut recording = self.macros.recording.take();
+        let mut focus_other = false;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
-                let tab = &mut self.tabs[self.active];
-                tab.view.recorder = recording.take();
-                editor::show(
-                    ui,
-                    &mut tab.doc,
-                    &mut tab.view,
-                    highlight.as_ref(),
-                    tab.syntax.as_mut(),
+                if !split {
+                    self.show_editor(ui, self.active, highlight.as_ref(), &mut recording);
+                    return;
+                }
+                // Two views side by side, each with its tab bar; the one
+                // without the focus is drawn first, then gives the
+                // document back if they show the same one.
+                let full = ui.max_rect();
+                let mid = (full.center().x).round();
+                let halves = [full.with_max_x(mid - 2.0), full.with_min_x(mid + 2.0)];
+                ui.painter().vline(
+                    mid,
+                    full.y_range(),
+                    egui::Stroke::new(4.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
                 );
-                recording = tab.view.recorder.take();
+                let focused = self.tabs[self.active].right;
+                for right in [!focused, focused] {
+                    let rect = halves[usize::from(right)];
+                    let mut pane = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    pane.set_clip_rect(rect);
+                    egui::Panel::top(if right { "tabs-right" } else { "tabs-left" })
+                        .show(&mut pane, |ui| self.tab_bar(ui, right));
+                    // The tab bar may have changed the active tab.
+                    if self.tabs[self.active].right != focused {
+                        continue;
+                    }
+                    let i = if right == focused {
+                        self.active
+                    } else {
+                        match self.other.and_then(|id| self.index_of(id)) {
+                            Some(i) => i,
+                            None => continue,
+                        }
+                    };
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(&mut pane, |ui| {
+                            if right == focused {
+                                self.show_editor(ui, i, highlight.as_ref(), &mut recording);
+                            } else {
+                                self.hold_doc(i);
+                                self.tabs[i].view.no_focus();
+                                let r = self.show_editor(ui, i, None, &mut None);
+                                focus_other = r.clicked() || r.drag_started() || r.has_focus();
+                                self.hold_doc(self.active);
+                            }
+                        });
+                }
             });
         self.macros.recording = recording;
+        if focus_other && let Some(i) = self.other.and_then(|id| self.index_of(id)) {
+            self.select(i);
+        }
         let steps = std::mem::take(&mut self.tab().view.zoom_request);
         if steps != 0 {
             self.settings.zoom_by(steps);
@@ -1787,6 +2149,8 @@ mod tests {
 /// The right-click menu of a tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TabCommand {
+    MoveOther,
+    CloneOther,
     Close,
     CloseOthers,
     CloseRight,

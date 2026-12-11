@@ -38,6 +38,8 @@ pub struct Settings {
     pub show_eol: bool,
     /// Selecting a whole word highlights its other occurrences.
     pub smart_highlight: bool,
+    /// Typing a word shows words to complete it with.
+    pub auto_complete: bool,
     /// The last recorded macro, as RON text: should a newer egui change its
     /// event format, only the macro is lost, not the other settings.
     pub last_macro: String,
@@ -185,6 +187,7 @@ impl Default for Settings {
             show_whitespace: false,
             show_eol: false,
             smart_highlight: true,
+            auto_complete: true,
             last_macro: String::new(),
             languages: Vec::new(),
             ask_to_save_on_exit: false,

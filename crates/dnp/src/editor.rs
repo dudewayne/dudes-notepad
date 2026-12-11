@@ -11,8 +11,10 @@ use std::sync::Arc;
 use crate::appearance::Shade;
 use crate::settings::{ColorItem, ColorOverrides};
 use dnp_core::brackets::{Brace, brace_at};
+use dnp_core::folds::{FoldMap, Regions};
 use dnp_core::lines::{self, Comment, LineOp, Outcome};
 use dnp_core::search::Regex;
+use dnp_core::words::{WordList, is_word_byte};
 use dnp_core::{Document, StateId};
 use dnp_syntax::{Kind, Span, Syntax};
 
@@ -83,6 +85,27 @@ pub struct EditorState {
     pub comment: Option<Comment>,
     /// A line command from the menu, applied next frame.
     pending_lines: Option<LineOp>,
+    /// Blocks that can fold (set by the app: from the syntax tree, or from
+    /// indentation).
+    pub fold_regions: Arc<Regions>,
+    /// The hidden lines for (text state, fold revision, regions).
+    fold_cache: Option<((StateId, u64, usize), Arc<FoldMap>)>,
+    /// Fold revision last seen: a change means the user folded something.
+    fold_rev_seen: u64,
+    /// A fold command from the menu, applied next frame.
+    pending_fold: Option<FoldOp>,
+    /// Words to complete from (set by the app), and whether completion
+    /// pops up while typing.
+    pub words: Arc<WordList>,
+    pub auto_complete: bool,
+    /// The completion list shown under the cursor.
+    popup: Option<Popup>,
+    /// Which view of a split window this is in (0 left, 1 right; set by the
+    /// app). Each view's editor has its own keyboard focus.
+    pub pane: u8,
+    /// Drop the next typed text: it belongs to an Alt shortcut just handled
+    /// (Alt+0 also sends "0" on X11).
+    swallow_text: bool,
     /// Wrap width used last frame (for macro playback), if wrapping.
     wrap_width: Option<f32>,
     /// Colours chosen in Preferences for the current theme (set by the app).
@@ -140,6 +163,15 @@ impl Default for EditorState {
             show_eol: false,
             comment: None,
             pending_lines: None,
+            fold_regions: Arc::default(),
+            fold_cache: None,
+            fold_rev_seen: 0,
+            pending_fold: None,
+            pane: 0,
+            words: Arc::default(),
+            auto_complete: true,
+            popup: None,
+            swallow_text: false,
             wrap_width: None,
             colors: ColorOverrides::new(),
             shade: Shade::default(),
@@ -161,6 +193,12 @@ impl Default for EditorState {
 impl EditorState {
     pub fn selection(&self) -> Range<usize> {
         self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
+    }
+
+    /// Forgets a wish for keyboard focus (for the view that does not have
+    /// it, so showing it does not take the focus away).
+    pub fn no_focus(&mut self) {
+        self.want_focus = false;
     }
 
     pub fn focus(&mut self) {
@@ -188,6 +226,12 @@ impl EditorState {
         self.cursor = range.end;
         self.desired_x = None;
         self.reveal = true;
+    }
+
+    /// Applies a fold command next frame (for the menu).
+    pub fn queue_fold_command(&mut self, op: FoldOp) {
+        self.pending_fold = Some(op);
+        self.want_focus = true;
     }
 
     /// Applies a line command next frame (for the menu).
@@ -458,9 +502,19 @@ struct Metrics {
     spans: Arc<[Span]>,
     /// Row width to wrap lines at, if word wrap is on.
     wrap: Option<f32>,
+    /// Lines hidden by folds (replaced when folds change mid-frame).
+    folds: std::cell::RefCell<Arc<FoldMap>>,
 }
 
 impl Metrics {
+    fn folds(&self) -> Arc<FoldMap> {
+        Arc::clone(&self.folds.borrow())
+    }
+
+    fn set_folds(&self, map: Arc<FoldMap>) {
+        *self.folds.borrow_mut() = map;
+    }
+
     fn new(ui: &Ui, zoom: f32, shade: Shade) -> Self {
         let mut font = TextStyle::Monospace.resolve(ui.style());
         font.size = (font.size * zoom).max(4.0);
@@ -475,6 +529,7 @@ impl Metrics {
             shade,
             spans: Arc::new([]),
             wrap: None,
+            folds: Default::default(),
         }
     }
 
@@ -593,10 +648,14 @@ impl Metrics {
         (mut line, mut sub): (usize, usize),
         delta: i64,
     ) -> ((usize, usize), i64) {
-        let last = doc.line_count().max(1) - 1;
+        let f = self.folds();
+        let last = f.prev_visible(doc.line_count().max(1) - 1);
+        line = f.prev_visible(line);
         if self.wrap.is_none() {
-            let to = (line as i64 + delta).clamp(0, last as i64) as usize;
-            return ((to, 0), to as i64 - line as i64);
+            // Counted in visible lines: folded blocks are skipped.
+            let v = f.to_visible(line) as i64;
+            let to = (v + delta).clamp(0, f.to_visible(last) as i64);
+            return ((f.from_visible(to as usize), 0), to - v);
         }
         let mut left = delta.unsigned_abs() as usize;
         if delta >= 0 {
@@ -610,7 +669,7 @@ impl Metrics {
                     return ((line, n - 1), moved);
                 }
                 left -= n - sub;
-                line += 1;
+                line = f.next_visible(line + 1);
                 sub = 0;
             }
         } else {
@@ -622,7 +681,7 @@ impl Metrics {
                     return ((0, 0), delta + (left - sub) as i64);
                 }
                 left -= sub + 1;
-                line -= 1;
+                line = f.prev_visible(line - 1);
                 sub = self.rows_in(ui, doc, line) - 1;
             }
         }
@@ -790,7 +849,7 @@ pub fn show(
     // and keyboard focus would be lost when a panel (like the quick search
     // bar) opens or closes around the editor.
     let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
-    let id = egui::Id::unique("dnp-editor");
+    let id = egui::Id::unique(["dnp-editor", "dnp-editor-right"][usize::from(st.pane.min(1))]);
     let response = ui.interact(rect, id, Sense::click_and_drag());
 
     st.cursor = st.cursor.min(doc.len());
@@ -798,13 +857,18 @@ pub fn show(
 
     let line_count = doc.line_count().max(1);
     let digits = (line_count.ilog10() + 1).max(3) as f32;
-    // The gutter: line numbers, then the bookmark margin.
+    // The gutter: line numbers, the bookmark margin, the fold margin.
     let numbers_w = (digits * m.char_w + 3.0 * TEXT_PAD).round();
     let marks_w = (m.row_h * 0.9).round();
-    let gutter_w = numbers_w + marks_w;
+    let fold_w = (m.row_h * 0.8).round();
+    let gutter_w = numbers_w + marks_w + fold_w;
     let gutter = Rect::from_min_max(rect.min, pos2(rect.left() + gutter_w, rect.bottom()));
     let marks = Rect::from_min_max(
         pos2(rect.left() + numbers_w, rect.top()),
+        pos2(rect.left() + numbers_w + marks_w, rect.bottom()),
+    );
+    let fold_margin = Rect::from_min_max(
+        pos2(marks.right(), rect.top()),
         pos2(gutter.right(), rect.bottom()),
     );
     // Wrapped lines never need the horizontal scrollbar.
@@ -829,6 +893,10 @@ pub fn show(
         st.scroll_x = 0.0;
         st.block = None;
     }
+    if let Some(op) = st.pending_fold.take() {
+        fold_command(doc, st, op);
+    }
+    m.set_folds(fold_map(doc, st));
     if let Some(top) = st.pending_top
         && doc.is_ready()
     {
@@ -846,12 +914,12 @@ pub fn show(
     st.rows = rows;
     // The last scroll position: the end of the document at the bottom.
     let max_top_pos = {
-        let last = line_count - 1;
+        let last = m.folds().prev_visible(line_count - 1);
         let end = (last, m.rows_in(ui, doc, last) - 1);
         m.step(ui, doc, end, 1 - rows as i64).0
     };
     let max_top = max_top_pos.0;
-    st.top_line = st.top_line.min(line_count - 1);
+    st.top_line = m.folds().prev_visible(st.top_line.min(line_count - 1));
     st.top_sub = st.top_sub.min(m.rows_in(ui, doc, st.top_line) - 1);
 
     // ----- focus -----------------------------------------------------------
@@ -868,7 +936,8 @@ pub fn show(
                     tab: true,
                     horizontal_arrows: true,
                     vertical_arrows: true,
-                    escape: false,
+                    // Esc closes the completion list instead of leaving the text.
+                    escape: st.popup.is_some(),
                 },
             )
         });
@@ -886,6 +955,7 @@ pub fn show(
         line_command(doc, st, op);
         follow_cursor = true;
     }
+    st.swallow_text = false;
     let queued = std::mem::take(&mut st.queued);
     if focused || paste_due || !queued.is_empty() {
         let events = ui.input(|i| i.events.clone());
@@ -903,8 +973,46 @@ pub fn show(
             {
                 rec.push(ev.clone());
             }
+            if let Some(changed) = completion_key(doc, st, &ev) {
+                follow_cursor |= changed;
+                continue;
+            }
+            let had_popup = st.popup.is_some();
+            let typed = matches!(&ev, Event::Text(t) if t.bytes().all(is_word_byte));
+            let before = (st.cursor, doc.state());
             follow_cursor |= handle_event(ui, doc, st, &m, &ev, rows);
+            // Typing a word opens or narrows the list; deleting back
+            // within it widens it; anything else closes it.
+            let backspace = matches!(
+                &ev,
+                Event::Key {
+                    key: Key::Backspace,
+                    pressed: true,
+                    ..
+                }
+            );
+            if (typed && st.auto_complete) || (had_popup && (typed || backspace)) {
+                update_popup(doc, st, if had_popup { 1 } else { POPUP_MIN });
+            } else if (st.cursor, doc.state()) != before {
+                st.popup = None;
+            }
         }
+    }
+    // A mouse press on the text closes the list (`clicked()` would also be
+    // true for Space and Enter, which egui counts as clicks).
+    let pressed_here = ui.input(|i| {
+        i.pointer.any_pressed()
+            && i.pointer.interact_pos().is_some_and(|p| {
+                response.rect.contains(p)
+                    && !st
+                        .popup
+                        .as_ref()
+                        .and_then(|pop| pop.rect)
+                        .is_some_and(|r| r.contains(p))
+            })
+    });
+    if !focused || pressed_here {
+        st.popup = None;
     }
 
     // ----- mouse -----------------------------------------------------------
@@ -914,7 +1022,7 @@ pub fn show(
     if hover_text {
         let over_marks = ui
             .input(|i| i.pointer.hover_pos())
-            .is_some_and(|p| marks.contains(p));
+            .is_some_and(|p| marks.contains(p) || fold_margin.contains(p));
         ui.ctx().set_cursor_icon(if over_marks {
             CursorIcon::PointingHand
         } else {
@@ -979,9 +1087,9 @@ pub fn show(
     };
 
     // Line and display column under the pointer, for column selections.
-    let line_col_at = |p: Pos2| -> (usize, usize) {
-        let row = ((p.y - text_rect.top()) / m.row_h).floor();
-        let line = (st.top_line as f64 + row as f64).clamp(0.0, (line_count - 1) as f64) as usize;
+    let line_col_at = |doc: &Document, st: &EditorState, p: Pos2| -> (usize, usize) {
+        let row = ((p.y - text_rect.top()) / m.row_h).floor() as i64;
+        let line = m.step(ui, doc, (st.top_line, 0), row).0.0;
         let x = p.x - text_rect.left() - TEXT_PAD + st.scroll_x;
         (line, (x / m.char_w).round().max(0.0) as usize)
     };
@@ -997,7 +1105,7 @@ pub fn show(
     if let Some(p) = pointer {
         if pressed && uncovered && text_rect.contains(p) && (alt || st.column_mode) && !wrap {
             doc.break_undo_group();
-            let at = line_col_at(p);
+            let at = line_col_at(doc, st, p);
             match &mut st.block {
                 Some(b) if shift => b.active = at,
                 _ if shift => {
@@ -1016,7 +1124,7 @@ pub fn show(
             st.block_drag = true;
             st.desired_x = None;
         } else if st.block_drag && down {
-            let at = line_col_at(p);
+            let at = line_col_at(doc, st, p);
             if let Some(b) = &mut st.block {
                 b.active = at;
             }
@@ -1038,6 +1146,14 @@ pub fn show(
             // Clicking the margin toggles a bookmark.
             if let ((line, _), true) = row_at(doc, st, p.y) {
                 doc.toggle_bookmark(line);
+            }
+        } else if pressed && uncovered && fold_margin.contains(p) {
+            // Clicking a fold marker folds or unfolds its block.
+            if let ((line, _), true) = row_at(doc, st, p.y)
+                && st.fold_regions.end_of(line).is_some()
+            {
+                let folded = doc.is_folded(line) && m.folds().is_hidden(line + 1);
+                doc.set_folded(line, !folded);
             }
         } else if pressed && uncovered && gutter.contains(p) {
             // Clicking a line number selects the whole line.
@@ -1066,7 +1182,7 @@ pub fn show(
     }
     let in_marks = ui
         .input(|i| i.pointer.interact_pos())
-        .is_some_and(|p| marks.contains(p));
+        .is_some_and(|p| marks.contains(p) || fold_margin.contains(p));
     if st.block.is_some() || in_marks {
         // Double and triple clicks select words and lines, not columns; in
         // the bookmark margin each click just toggles.
@@ -1102,19 +1218,23 @@ pub fn show(
     });
 
     // ----- scrollbar -------------------------------------------------------
+    // Measured in visible lines: folded blocks take no room.
     let sb = ui.interact(scrollbar, id.with("vscroll"), Sense::click_and_drag());
     let track_h = scrollbar.height();
-    let thumb_h = if max_top == 0 {
+    let max_top_v = m.folds().to_visible(max_top);
+    let visible_lines = m.folds().visible_count(line_count).max(1);
+    let thumb_h = if max_top_v == 0 {
         track_h
     } else {
-        (track_h * rows as f32 / line_count as f32).max(24.0)
+        (track_h * rows as f32 / visible_lines as f32).max(24.0)
     };
     let thumb_room = (track_h - thumb_h).max(1.0);
+    let thumb_folds = m.folds();
     let thumb_y = |top: usize| -> f32 {
-        if max_top == 0 {
+        if max_top_v == 0 {
             0.0
         } else {
-            (top as f64 / max_top as f64 * thumb_room as f64) as f32
+            (thumb_folds.to_visible(top) as f64 / max_top_v as f64 * thumb_room as f64) as f32
         }
     };
     if let Some(p) = sb.interact_pointer_pos() {
@@ -1128,7 +1248,9 @@ pub fn show(
             }
         });
         let frac = ((y - grab) / thumb_room).clamp(0.0, 1.0) as f64;
-        let line = (frac * max_top as f64).round() as usize;
+        let line = m
+            .folds()
+            .from_visible((frac * max_top_v as f64).round() as usize);
         st.set_top((line, 0).min(max_top_pos));
     } else {
         st.thumb_grab = None;
@@ -1160,6 +1282,28 @@ pub fn show(
         st.scroll_x = ((x - grab) / hroom).clamp(0.0, 1.0) * max_scroll_x;
     } else {
         st.hthumb_grab = None;
+    }
+
+    // ----- folds and the cursor ------------------------------------------
+    // Folding a block with the cursor inside moves the cursor to its
+    // header; the cursor getting into a folded block (search, go to line,
+    // typing) unfolds it.
+    let folded_now = doc.fold_rev() != st.fold_rev_seen;
+    st.fold_rev_seen = doc.fold_rev();
+    m.set_folds(fold_map(doc, st));
+    let line = doc.line_of_offset(st.cursor);
+    if m.folds().is_hidden(line) {
+        if folded_now {
+            let header = m.folds().prev_visible(line);
+            let to = doc.line_content(header).map_or(0, |r| r.end);
+            st.set_cursor(to, false);
+        } else {
+            for h in st.fold_regions.containing(line) {
+                doc.set_folded(h, false);
+            }
+            st.fold_rev_seen = doc.fold_rev();
+            m.set_folds(fold_map(doc, st));
+        }
     }
 
     // ----- keep cursor visible ---------------------------------------------
@@ -1215,6 +1359,13 @@ pub fn show(
             ((line, _), true) => Some(line),
             _ => None,
         });
+    let hover_fold = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|p| uncovered && fold_margin.contains(*p) && p.y >= text_rect.top())
+        .and_then(|p| match row_at(doc, st, p.y) {
+            ((line, _), true) => Some(line),
+            _ => None,
+        });
     painter.rect_filled(text_rect, 0.0, pal.background);
     painter.rect_filled(gutter, 0.0, pal.gutter);
     let text_painter = painter.with_clip_rect(text_rect);
@@ -1255,11 +1406,30 @@ pub fn show(
     };
 
     if let Some(syn) = syntax {
-        let first = doc.line_range(st.top_line).map_or(doc.len(), |r| r.start);
-        let last = doc
-            .line_range(st.top_line + rows)
-            .map_or(doc.len(), |r| r.end);
-        m.spans = syn.spans(doc, first..last);
+        // Per run of visible lines: a folded block in between is skipped.
+        let first_v = m.folds().to_visible(st.top_line);
+        let mut runs: Vec<Range<usize>> = Vec::new();
+        for v in first_v..=first_v + rows {
+            let l = m.folds().from_visible(v);
+            match runs.last_mut() {
+                Some(r) if r.end == l => r.end = l + 1,
+                _ => runs.push(l..l + 1),
+            }
+        }
+        let byte_range = |r: &Range<usize>| {
+            let a = doc.line_range(r.start).map_or(doc.len(), |x| x.start);
+            let b = doc.line_range(r.end - 1).map_or(doc.len(), |x| x.end);
+            a..b
+        };
+        m.spans = if let [one] = runs.as_slice() {
+            syn.spans(doc, byte_range(one))
+        } else {
+            let mut all = Vec::new();
+            for r in &runs {
+                all.extend_from_slice(&syn.spans(doc, byte_range(r)));
+            }
+            all.into()
+        };
     }
     let mut widest = 0.0_f32;
     let mut cursor_at = None;
@@ -1396,6 +1566,33 @@ pub fn show(
             if (line, k) == cursor_row {
                 cursor_at = Some(pos2(text_x + lv.x_of(st.cursor), y));
             }
+            // A folded block: a "…" box after its header, a line under it.
+            if last && m.folds().is_hidden(line + 1) {
+                let x = text_x + lv.end_x() + m.char_w * 0.8;
+                let r = Rect::from_min_size(
+                    pos2(x, y + m.row_h * 0.2),
+                    vec2(m.char_w * 2.6, m.row_h * 0.6),
+                );
+                text_painter.rect_stroke(
+                    r,
+                    3.0,
+                    Stroke::new(1.0, pal.line_number),
+                    egui::StrokeKind::Inside,
+                );
+                text_painter.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    "…",
+                    m.font.clone(),
+                    pal.line_number,
+                );
+                text_painter.hline(
+                    text_rect.x_range(),
+                    y + m.row_h - 0.5,
+                    Stroke::new(1.0, pal.symbols),
+                );
+                widest = widest.max(r.right() - text_x);
+            }
 
             // Number and bookmark on a line's first row only.
             if k == 0 {
@@ -1418,11 +1615,44 @@ pub fn show(
                     m.font.clone(),
                     num_color,
                 );
+                // Fold marker: ▸ folded, ▾ open.
+                if st.fold_regions.end_of(line).is_some() {
+                    let folded = m.folds().is_hidden(line + 1);
+                    let c = pos2(fold_margin.center().x, y + m.row_h / 2.0);
+                    let s = (m.row_h * 0.22).max(2.5);
+                    let pts = if folded {
+                        vec![
+                            c + vec2(-s * 0.6, -s),
+                            c + vec2(s * 0.8, 0.0),
+                            c + vec2(-s * 0.6, s),
+                        ]
+                    } else {
+                        vec![
+                            c + vec2(-s, -s * 0.6),
+                            c + vec2(s, -s * 0.6),
+                            c + vec2(0.0, s * 0.8),
+                        ]
+                    };
+                    let color = if hover_fold == Some(line) || folded {
+                        pal.text
+                    } else {
+                        pal.line_number
+                    };
+                    painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
+                }
             }
             row += 1;
         }
-        line += 1;
+        line = m.folds().next_visible(line + 1);
         sub = 0;
+    }
+
+    // The completion list, under the cursor.
+    if let (Some(pop), Some(at)) = (&mut st.popup, cursor_at)
+        && let Some(k) = draw_popup(ui, &m, &pal, pop, at)
+    {
+        accept_completion(doc, st, Some(k));
+        st.want_focus = true;
     }
 
     // Cursor (steady, no blinking: keeps idle CPU at zero).
@@ -1437,7 +1667,7 @@ pub fn show(
 
     // Scrollbar.
     painter.rect_filled(scrollbar, 0.0, pal.background);
-    if max_top > 0 {
+    if max_top_v > 0 {
         let top = scrollbar.top() + thumb_y(st.top_line);
         let thumb = Rect::from_min_size(
             pos2(scrollbar.left() + 2.0, top),
@@ -1585,6 +1815,21 @@ fn handle_event(
         modifiers,
         ..
     } = ev
+        && let Some(op) = fold_key(*key, *modifiers)
+    {
+        fold_command(doc, st, op);
+        st.swallow_text = modifiers.alt;
+        return true;
+    }
+    if matches!(ev, Event::Text(_)) && std::mem::take(&mut st.swallow_text) {
+        return false;
+    }
+    if let Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = ev
         && let Some(op) = line_key(st, *key, *modifiers)
     {
         return match op {
@@ -1666,7 +1911,7 @@ fn handle_key(
             } else {
                 doc.prev_char(st.cursor)
             };
-            st.set_cursor(to, shift);
+            st.set_cursor(skip_folded(doc, m, to, false), shift);
         }
         Key::ArrowRight => {
             doc.break_undo_group();
@@ -1677,7 +1922,7 @@ fn handle_key(
             } else {
                 doc.next_char(st.cursor)
             };
-            st.set_cursor(to, shift);
+            st.set_cursor(skip_folded(doc, m, to, true), shift);
         }
         Key::ArrowUp | Key::ArrowDown if ctrl => {
             let d = if key == Key::ArrowUp { -1 } else { 1 };
@@ -1838,6 +2083,234 @@ fn refuse(doc: &Document, st: &mut EditorState) {
     } else {
         "Read-only until line indexing finishes".to_owned()
     });
+}
+
+/// The completion list: words for the word before the cursor, which
+/// starts at `start`.
+struct Popup {
+    start: usize,
+    items: Vec<Box<str>>,
+    sel: usize,
+    /// First item shown (the list scrolls with the selection).
+    first: usize,
+    /// Where it was drawn last frame.
+    rect: Option<Rect>,
+}
+
+/// Items shown at once.
+const POPUP_ROWS: usize = 10;
+/// Words typed before the list pops up by itself.
+const POPUP_MIN: usize = 3;
+
+/// Keys for the completion list: Ctrl+Space opens it; while it is open,
+/// Up/Down choose, Tab/Enter take a word, Esc closes it. `Some` if the
+/// event was used here (true: the text changed).
+fn completion_key(doc: &mut Document, st: &mut EditorState, ev: &Event) -> Option<bool> {
+    let Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = ev
+    else {
+        return None;
+    };
+    if *key == Key::Space && modifiers.command {
+        update_popup(doc, st, 1);
+        return Some(false);
+    }
+    let pop = st.popup.as_mut()?;
+    if !modifiers.is_none() {
+        return None;
+    }
+    let n = pop.items.len();
+    match key {
+        Key::ArrowDown => pop.sel = (pop.sel + 1) % n,
+        Key::ArrowUp => pop.sel = (pop.sel + n - 1) % n,
+        Key::PageDown => pop.sel = (pop.sel + POPUP_ROWS).min(n - 1),
+        Key::PageUp => pop.sel = pop.sel.saturating_sub(POPUP_ROWS),
+        Key::Escape => st.popup = None,
+        Key::Tab | Key::Enter => {
+            accept_completion(doc, st, None);
+            return Some(true);
+        }
+        _ => return None,
+    }
+    if let Some(pop) = &mut st.popup {
+        pop.first = pop
+            .first
+            .clamp(pop.sel.saturating_sub(POPUP_ROWS - 1), pop.sel);
+    }
+    Some(false)
+}
+
+/// Replaces the word before the cursor with the chosen item (or item `pick`).
+fn accept_completion(doc: &mut Document, st: &mut EditorState, pick: Option<usize>) {
+    let Some(pop) = st.popup.take() else { return };
+    let Some(word) = pop.items.get(pick.unwrap_or(pop.sel)) else {
+        return;
+    };
+    if pop.start <= st.cursor {
+        doc.break_undo_group();
+        st.block = None;
+        st.anchor = pop.start;
+        insert(doc, st, word.as_bytes());
+        doc.break_undo_group();
+    }
+}
+
+/// Shows, refreshes or closes the list for the word before the cursor:
+/// open while it has `min` or more characters and words to offer.
+fn update_popup(doc: &Document, st: &mut EditorState, min: usize) {
+    st.popup = None;
+    if !st.selection().is_empty() || st.block.is_some() {
+        return;
+    }
+    let from = st.cursor.saturating_sub(64);
+    let before = doc.slice(from..st.cursor);
+    let n = before
+        .iter()
+        .rev()
+        .take_while(|&&b| is_word_byte(b))
+        .count();
+    // Not in the middle of a word.
+    let after = doc.slice(st.cursor..(st.cursor + 1).min(doc.len()));
+    if n < min || after.first().is_some_and(|&b| is_word_byte(b)) {
+        return;
+    }
+    let Ok(prefix) = std::str::from_utf8(&before[before.len() - n..]) else {
+        return;
+    };
+    let items: Vec<Box<str>> = st
+        .words
+        .complete(prefix, 200)
+        .into_iter()
+        .map(Box::from)
+        .collect();
+    if !items.is_empty() {
+        st.popup = Some(Popup {
+            start: st.cursor - n,
+            items,
+            sel: 0,
+            first: 0,
+            rect: None,
+        });
+    }
+}
+
+/// Draws the list under the cursor at `at`; returns the item clicked
+/// (taken on the press, before the editor could lose the focus).
+fn draw_popup(ui: &Ui, m: &Metrics, pal: &Palette, pop: &mut Popup, at: Pos2) -> Option<usize> {
+    let mut clicked = None;
+    let area = egui::Area::new(egui::Id::unique("dnp-completion"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(at.x - 4.0, at.y + m.row_h + 2.0))
+        .interactable(true)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style())
+                .inner_margin(2.0)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let end = (pop.first + POPUP_ROWS).min(pop.items.len());
+                    for k in pop.first..end {
+                        let text = egui::RichText::new(&*pop.items[k])
+                            .font(m.font.clone())
+                            .color(pal.text);
+                        let r = ui.add(
+                            egui::Button::selectable(k == pop.sel, text)
+                                .min_size(vec2(m.char_w * 12.0, m.row_h)),
+                        );
+                        if r.is_pointer_button_down_on() {
+                            clicked = Some(k);
+                        }
+                    }
+                    if pop.items.len() > POPUP_ROWS {
+                        ui.weak(format!("{} of {}", pop.sel + 1, pop.items.len()));
+                    }
+                });
+        });
+    pop.rect = Some(area.response.rect);
+    clicked
+}
+
+/// Fold commands (View menu and keys).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FoldOp {
+    FoldAll,
+    UnfoldAll,
+    /// The innermost open block around the cursor.
+    Fold,
+    /// The folded blocks around the cursor.
+    Unfold,
+}
+
+pub fn fold_command(doc: &mut Document, st: &mut EditorState, op: FoldOp) {
+    let line = doc.line_of_offset(st.cursor);
+    let regions = Arc::clone(&st.fold_regions);
+    match op {
+        FoldOp::FoldAll => doc.set_all_folded(regions.headers()),
+        FoldOp::UnfoldAll => doc.set_all_folded([]),
+        FoldOp::Fold => {
+            if let Some(h) = regions
+                .containing(line)
+                .into_iter()
+                .find(|&h| !doc.is_folded(h))
+            {
+                doc.set_folded(h, true);
+            }
+        }
+        FoldOp::Unfold => {
+            for h in regions.containing(line) {
+                doc.set_folded(h, false);
+            }
+        }
+    }
+}
+
+/// Alt+0 / Alt+Shift+0 fold / unfold all; Ctrl+Alt+F / Ctrl+Alt+Shift+F
+/// fold / unfold the block at the cursor (as in Notepad++).
+fn fold_key(key: Key, mods: Modifiers) -> Option<FoldOp> {
+    match (key, mods.command, mods.alt, mods.shift) {
+        (Key::Num0, false, true, false) => Some(FoldOp::FoldAll),
+        (Key::Num0, false, true, true) => Some(FoldOp::UnfoldAll),
+        (Key::F, true, true, false) => Some(FoldOp::Fold),
+        (Key::F, true, true, true) => Some(FoldOp::Unfold),
+        _ => None,
+    }
+}
+
+/// The lines folds hide, rebuilt only when the text, the folds or the
+/// regions changed.
+fn fold_map(doc: &Document, st: &mut EditorState) -> Arc<FoldMap> {
+    let key = (
+        doc.state(),
+        doc.fold_rev(),
+        Arc::as_ptr(&st.fold_regions) as usize,
+    );
+    match &st.fold_cache {
+        Some((k, map)) if *k == key => Arc::clone(map),
+        _ => {
+            let map = Arc::new(FoldMap::new(doc.folded(), &st.fold_regions));
+            st.fold_cache = Some((key, Arc::clone(&map)));
+            map
+        }
+    }
+}
+
+/// A cursor position moved past a folded block: to the next visible line's
+/// start going forward, to the end of the block's header going back.
+fn skip_folded(doc: &Document, m: &Metrics, pos: usize, forward: bool) -> usize {
+    let line = doc.line_of_offset(pos);
+    if !m.folds().is_hidden(line) {
+        return pos;
+    }
+    if forward {
+        let next = m.folds().next_visible(line);
+        doc.line_range(next).map_or(doc.len(), |r| r.start)
+    } else {
+        let header = m.folds().prev_visible(line);
+        doc.line_content(header).map_or(pos, |r| r.end)
+    }
 }
 
 /// The line command a key runs: `Some(None)` for a key that is taken but

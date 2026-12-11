@@ -112,6 +112,7 @@ status bar shows the progress.
 |---|---|
 | Ctrl+N / Ctrl+O / Ctrl+W | New / open / close tab |
 | Ctrl+S / Ctrl+Shift+S | Save / save as |
+| Ctrl+P | Print |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cut / copy / paste |
@@ -126,6 +127,10 @@ status bar shows the progress.
 | Ctrl+F2 | Toggle a bookmark |
 | F2 / Shift+F2 | Next / previous bookmark |
 | Alt+Z | Word wrap on/off |
+| Alt+0 / Alt+Shift+0 | Fold all / unfold all |
+| Ctrl+Alt+F / Ctrl+Alt+Shift+F | Fold / unfold the block at the cursor |
+| Ctrl+Space | Show words to complete the one being typed |
+| Tab or Enter / Esc | In the completion list: take the word / close the list |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0, Ctrl+wheel | Zoom in / out / reset |
 | Alt+drag, Alt+Shift+arrows | Column (rectangular) selection |
 | Esc | Close the window or dialog you are in (Find, Preferences, Go To, About…); a question such as "Save changes?" is cancelled |
@@ -145,6 +150,7 @@ Mouse:
 - Double-click selects a word, and triple-click selects a line.
 - Click a line number to select that line.
 - Click the margin next to it to toggle a bookmark.
+- Click ▾ in the fold margin to fold a block, ▸ to unfold it.
 - Double-click empty space in the tab bar for a new tab.
 
 ## Features
@@ -194,6 +200,18 @@ Mouse:
     so it is case-sensitive (`Zebra` before `apple`).
   - **Trim Trailing Spaces** removes spaces and tabs at the ends of the
     selected lines, or of the whole file when nothing is selected.
+- **Code folding.** A ▾ in the margin marks a block that can fold:
+  functions, classes, blocks, HTML elements, Markdown sections and so on,
+  from the syntax tree. Text without highlighting folds by indentation.
+  A folded block shows as its first line with a ⋯ box. View → Folding has
+  Fold All (Alt+0), Unfold All (Alt+Shift+0), and Fold / Unfold Current
+  Block (Ctrl+Alt+F / Ctrl+Alt+Shift+F). Moving the cursor into a folded
+  block (Go To Line, a search) unfolds it; the arrow keys step over it.
+- **Word completion.** After three letters of a word, a list shows words
+  from all open files and the keywords of the file's language. Up and Down
+  choose, Tab or Enter takes the word, Esc closes the list; Ctrl+Space
+  shows the list for a shorter start. Turn it off in Settings →
+  Preferences ("Suggest words while typing").
 - **Macros** record typing, editing keys and clipboard actions, but not
   mouse clicks or searches. Macro → Run a Macro Multiple Times runs one N
   times or to the end of the file. The last macro is kept across restarts.
@@ -205,8 +223,19 @@ Mouse:
 - **Tabs** that don't fit scroll with the ◀ ▶ buttons at the right end
   of the tab bar or with the mouse wheel. Tabs can be dragged into another
   order. Right-clicking a tab offers
-  Close, Close Others, Close to the Right, Copy Path and Open Containing
-  Folder (the file manager opens with the file selected, where it can).
+  Close, Close Others, Close to the Right, Move to Other View, Clone to
+  Other View, Copy Path and Open Containing Folder (the file manager opens
+  with the file selected, where it can).
+- **Split view.** Move to Other View puts a tab in a second view beside
+  the first, each with its own tabs. Clone to Other View shows the same
+  file in both views, with its own cursor and scroll position in each;
+  edits show in both. Click a view to work in it. Moving or closing the
+  last tab of a view closes the split.
+- **Printing** (File → Print…, Ctrl+P) opens the desktop's print dialog
+  to choose the printer, paper and copies. The page has the file name and
+  page number at the top and line numbers down the side; long lines wrap.
+  Without the desktop's print service (xdg-desktop-portal), dnp sends the
+  file to the default printer with `lp` (CUPS), on A4 paper.
 - **Background saving.** dnp saves from a snapshot, so you can keep typing
   while a large file is written. It writes a temporary file and renames it
   over the original.
@@ -376,6 +405,17 @@ What dnp does not do, or does only up to a size:
 - The results list keeps the first 100 000 hits. All of them are still
   counted.
 
+**Folding, split view, completion, printing**
+
+- Folds are not kept across restarts, and the split is not restored: the
+  tabs come back in one view.
+- Files over 4 MiB (no syntax tree) fold by indentation; files over 64 MiB
+  don't fold.
+- Word completion reads words from the first 16 MiB of each open file.
+- Files over 16 MiB can't be printed. Printing is in black and white, in
+  dnp's font (Hack): characters it has no glyph for, such as Chinese or
+  Japanese, print as boxes.
+
 **Unsaved changes**
 
 - Unsaved tabs larger than 64 MiB are not kept on exit. dnp asks about them
@@ -383,8 +423,7 @@ What dnp does not do, or does only up to a size:
 
 **Not there yet**
 
-- No read-only mode (Notepad++'s `-ro`), split view, code folding,
-  auto-completion, spell checking, printing or plugins.
+- No read-only mode (Notepad++'s `-ro`), spell checking or plugins.
 - The tab width is fixed at 4 columns, and tabs are always inserted as tab
   characters.
 

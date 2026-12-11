@@ -20,6 +20,21 @@ All notable changes to dnp are listed here. The format follows
   (Ctrl+Q) in the file's language, Sort Lines Ascending / Descending and
   Trim Trailing Spaces. They work on every line the selection touches, each
   as one undo step.
+- **Code folding.** Markers in a new margin fold and unfold blocks taken
+  from the syntax tree (functions, classes, blocks, elements, Markdown
+  sections), or from indentation for text without highlighting. View →
+  Folding has Fold All (Alt+0), Unfold All (Alt+Shift+0) and Fold / Unfold
+  Current Block (Ctrl+Alt+F / Ctrl+Alt+Shift+F).
+- **Split view.** Move to Other View and Clone to Other View in a tab's
+  right-click menu show two files side by side, or one file twice, each
+  view with its own tabs.
+- **Word completion.** After three letters, a list offers words from the
+  open files and the language's keywords; Tab or Enter takes one, Esc
+  closes it, Ctrl+Space shows it sooner. It can be turned off in
+  Preferences.
+- **Printing** (File → Print…, Ctrl+P) through the desktop's print dialog,
+  with a header, page numbers, line numbers and wrapped long lines. Without
+  the desktop print service, dnp prints to the default printer with `lp`.
 
 ### Changed
 

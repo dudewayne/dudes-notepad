@@ -72,6 +72,12 @@ impl DnpApp {
                     .on_hover_text("Wrap long lines at the window edge (View → Word Wrap, Alt+Z)");
                 ui.checkbox(&mut s.smart_highlight, "Highlight other occurrences of a selected word")
                     .on_hover_text("Whole words, ignoring case, in the visible lines");
+                ui.checkbox(&mut s.auto_complete, "Suggest words while typing")
+                    .on_hover_text(
+                        "After 3 letters, words from the open files and the language's \
+                         keywords. Tab or Enter takes one, Esc closes the list. \
+                         Ctrl+Space shows the list sooner",
+                    );
 
                 ui.add_space(8.0);
                 ui.heading("Startup");

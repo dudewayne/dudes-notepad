@@ -7,6 +7,7 @@ mod cli;
 mod desktop;
 mod editor;
 mod instance;
+mod print;
 mod settings;
 mod wayland_dnd;
 

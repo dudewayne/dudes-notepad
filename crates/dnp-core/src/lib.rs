@@ -10,6 +10,7 @@ pub mod brackets;
 pub mod document;
 pub mod encoding;
 pub mod error;
+pub mod folds;
 mod history;
 pub mod job;
 pub mod line_index;
@@ -19,6 +20,7 @@ pub mod piece_table;
 pub mod search;
 pub mod source;
 pub mod text;
+pub mod words;
 
 pub use document::{DiskState, Document, SaveOutcome, TextChange};
 pub use encoding::{LineEnding, TextEncoding};
