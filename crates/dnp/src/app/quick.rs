@@ -1,5 +1,6 @@
-//! The quick search bar (Search → Incremental Search, Ctrl+Alt+I): a bar
-//! under the editor that finds as you type, as in Notepad++. Its searches
+//! The quick search bar (View → Quick Search Bar, or Search → Quick Search
+//! and Ctrl+Alt+I): a bar under the editor that finds as you type, like
+//! Notepad++'s incremental search. It stays until turned off. Its searches
 //! run as background jobs like the Find window's, so multi-GB files stay
 //! responsive; a newer keystroke cancels the search still running.
 
@@ -16,6 +17,7 @@ type FindJob = Job<Option<Range<usize>>>;
 
 #[derive(Default)]
 pub struct QuickSearch {
+    /// Shown this frame (the app copies `Settings::show_quick_search`).
     pub open: bool,
     text: String,
     match_case: bool,
@@ -71,8 +73,9 @@ enum Step {
 }
 
 impl DnpApp {
-    /// Opens the bar (or focuses it), filled with a short selection.
+    /// Shows the bar (or focuses it), filled with a short selection.
     pub(super) fn open_quick_search(&mut self) {
+        self.settings.show_quick_search = true;
         let tab = &self.tabs[self.active];
         let sel = tab.view.selection();
         if !sel.is_empty() && sel.len() <= 200 {
@@ -83,7 +86,6 @@ impl DnpApp {
                 self.quick.searched = Some((self.quick.text.clone(), self.quick.match_case));
             }
         }
-        self.quick.open = true;
         self.quick.focus = true;
     }
 
@@ -167,12 +169,16 @@ impl DnpApp {
 
     /// The bar itself, under the editor.
     pub(super) fn quick_search_bar(&mut self, ui: &mut egui::Ui) {
+        self.quick.open = self.settings.show_quick_search;
         if !self.quick.open {
+            // Turned off (View menu): stop searches still running.
+            self.quick.cancel();
             return;
         }
         self.poll_quick();
         let mut step = None;
         let mut close = false;
+        let mut to_editor = false;
         egui::Panel::bottom("quick-search").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let q = &mut self.quick;
@@ -197,9 +203,10 @@ impl DnpApp {
                     });
                     r.request_focus();
                 }
-                // (egui's field gives up focus on Esc itself, before this check.)
+                // Esc: back to the text; the bar stays. (egui's field gives
+                // up focus on Esc itself, before this check.)
                 if (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(Key::Escape)) {
-                    close = true;
+                    to_editor = true;
                 }
                 if ui
                     .add_enabled(!q.text.is_empty(), egui::Button::new("◀").small())
@@ -230,7 +237,11 @@ impl DnpApp {
                 };
                 ui.label(RichText::new(msg).color(color));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("×").on_hover_text("Close (Esc)").clicked() {
+                    if ui
+                        .small_button("×")
+                        .on_hover_text("Hide the bar (View → Quick Search Bar)")
+                        .clicked()
+                    {
                         close = true;
                     }
                 });
@@ -249,6 +260,9 @@ impl DnpApp {
         if close {
             self.quick.cancel();
             self.quick.open = false;
+            self.settings.show_quick_search = false;
+        }
+        if close || to_editor {
             self.tab().view.focus();
         }
     }

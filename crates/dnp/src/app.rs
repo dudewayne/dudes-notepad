@@ -983,7 +983,7 @@ impl DnpApp {
                 if item(ui, "Find in Files…", "Ctrl+Shift+F") {
                     self.open_search(SearchPanel::Files);
                 }
-                if item(ui, "Incremental Search", "Ctrl+Alt+I") {
+                if item(ui, "Quick Search", "Ctrl+Alt+I") {
                     self.open_quick_search();
                 }
                 ui.separator();
@@ -1016,6 +1016,8 @@ impl DnpApp {
             });
             ui.menu_button("View", |ui| {
                 ui.checkbox(&mut self.settings.show_toolbar, "Toolbar");
+                ui.checkbox(&mut self.settings.show_quick_search, "Quick Search Bar")
+                    .on_hover_text("A bar under the text that finds as you type (Ctrl+Alt+I)");
                 ui.checkbox(&mut self.settings.word_wrap, "Word Wrap   Alt+Z")
                     .on_hover_text("Wrap long lines at the window edge");
                 ui.menu_button("Show Symbol", |ui| {

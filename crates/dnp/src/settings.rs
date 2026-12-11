@@ -28,6 +28,8 @@ pub struct Settings {
     pub column_mode: bool,
     /// Show the toolbar under the menu.
     pub show_toolbar: bool,
+    /// Show the quick search bar under the editor (View → Quick Search Bar).
+    pub show_quick_search: bool,
     /// Long lines wrap at the window edge.
     pub word_wrap: bool,
     /// Spaces and tabs shown as faint dots and arrows (View → Show Symbol).
@@ -178,6 +180,7 @@ impl Default for Settings {
             auto_reload: false,
             column_mode: false,
             show_toolbar: true,
+            show_quick_search: false,
             word_wrap: false,
             show_whitespace: false,
             show_eol: false,

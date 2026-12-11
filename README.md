@@ -208,10 +208,12 @@ Mouse:
   own colour and says how many there are. The marks stay after the window
   closes, until Search → Clear All Marks. "Bookmark line" also bookmarks
   each line with a match.
-- **Incremental search** (Search → Incremental Search, Ctrl+Alt+I): a bar
-  under the editor that finds as you type, with the match count. Enter and
-  Shift+Enter (or ◀ ▶) step through the matches; Highlight all shows them
-  all; Esc closes it.
+- **Quick search bar** (View → Quick Search Bar): a bar under the editor
+  that finds as you type, with the match count, like Notepad++'s
+  incremental search. Enter and Shift+Enter (or ◀ ▶) step through the
+  matches; Highlight all shows them all. It stays on until turned off;
+  Esc goes back to the text, and × hides the bar. Search → Quick Search
+  (Ctrl+Alt+I) shows it and puts the cursor in it.
 
 ### Syntax highlighting
 

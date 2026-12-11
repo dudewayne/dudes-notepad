@@ -16,6 +16,14 @@ All notable changes to dnp are listed here. The format follows
   `-nosession` work too. Line, column, language and piped text also reach
   an already running dnp window.
 
+### Changed
+
+- **Quick search bar** is now an option in the View menu (View → Quick
+  Search Bar) and stays on, across restarts too, until turned off. Esc
+  goes back to the text without hiding it; × hides it. The Search menu
+  entry is renamed from Incremental Search to Quick Search (still
+  Ctrl+Alt+I).
+
 ## [0.5.0] - 2026-12-11
 
 ### Added
