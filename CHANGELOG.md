@@ -6,6 +6,21 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Backups of unsaved text, and the crash note, are now readable only by
+  you. Before, other users on the computer could read them if they could
+  open your home folder.
+- The crash note leaves out what the error message quotes and file paths,
+  so a report can no longer carry part of the text you edited.
+- An error in a background job, which dnp survives, no longer makes the
+  next start claim that dnp stopped.
+- The notice about the last crash shows once instead of at every start
+  until a report is sent.
+- Report a Bug replaces your user and computer names only as whole words:
+  a computer called "ubuntu" no longer changes a driver version such as
+  `0ubuntu0.24.04`.
+
 ## [0.7.1] - 2026-12-11
 
 ### Fixed

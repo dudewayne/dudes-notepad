@@ -136,8 +136,11 @@ browser, filled in, where you can still change it before submitting it
 instead.
 
 When dnp stops because of an internal error, it notes the error message
-in `~/.local/share/dnp/crash.txt`. The next start says so, and the next
-report offers to include it.
+in `~/.local/share/dnp/crash.txt`, leaving out anything the message quotes
+and any file path, since those can hold your text or file names. The next
+start says so once, and reports offer to include it until one is sent on
+GitHub. An error in a background job, such as highlighting or a search,
+does not stop dnp and is not noted.
 
 ## Keyboard shortcuts
 
@@ -382,7 +385,7 @@ dnp keeps its data in `~/.local/share/dnp/`:
 | Path | Holds |
 |---|---|
 | `app.ron` | Settings, open files with cursor, scroll and bookmarks, recent files, window size, last macro |
-| `backup/` | Unsaved text of open tabs |
+| `backup/` | Unsaved text of open tabs, readable only by you |
 | `crash.txt` | The error that stopped dnp, until it is reported |
 
 Files open on exit, and their cursor and scroll positions, come back on the

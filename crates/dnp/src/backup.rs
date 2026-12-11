@@ -9,11 +9,15 @@
 //! holds a lock on `PID.lock` while it runs. Backups whose owner is gone
 //! can be taken over by the next dnp, even if no session mentions them
 //! (dnp crashed before saving its session).
+//!
+//! The folder and its files are readable by the user alone: unsaved text
+//! is often something nobody else should see.
 
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -118,8 +122,10 @@ impl Store {
     pub fn open(data_dir: &Path) -> io::Result<Self> {
         let dir = data_dir.join("backup");
         fs::create_dir_all(&dir)?;
+        // Also closes a folder that an older dnp left open to others.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
         let owner = std::process::id().to_string();
-        let lock = File::create(dir.join(format!("{owner}.lock")))?;
+        let lock = private_file(&dir.join(format!("{owner}.lock")))?;
         // SAFETY: flock on a file descriptor we own.
         if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err(io::Error::last_os_error());
@@ -288,12 +294,25 @@ fn serve(dir: &Path, rx: &mpsc::Receiver<Job>, failed: &Mutex<HashSet<String>>) 
     }
 }
 
+/// Creates or empties a file that only the user can read.
+fn private_file(path: &Path) -> io::Result<File> {
+    let f = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    // The mode applies to new files only.
+    f.set_permissions(fs::Permissions::from_mode(0o600))?;
+    Ok(f)
+}
+
 /// Text first, then the metadata, each replaced atomically: a `.ron` file
 /// always comes with complete text.
 fn write_backup(dir: &Path, name: &str, meta: &Meta, text: &Snapshot) -> io::Result<()> {
     let txt = dir.join(format!("{name}.txt"));
     let tmp = dir.join(format!("{name}.txt.tmp"));
-    let mut out = BufWriter::new(File::create(&tmp)?);
+    let mut out = BufWriter::new(private_file(&tmp)?);
     let mut buf = Vec::new();
     let mut pos = 0;
     while pos < text.len() {
@@ -310,7 +329,7 @@ fn write_backup(dir: &Path, name: &str, meta: &Meta, text: &Snapshot) -> io::Res
 
     let ron = ron::to_string(meta).map_err(io::Error::other)?;
     let tmp = dir.join(format!("{name}.ron.tmp"));
-    let mut f = File::create(&tmp)?;
+    let mut f = private_file(&tmp)?;
     f.write_all(ron.as_bytes())?;
     f.sync_all()?;
     fs::rename(&tmp, dir.join(format!("{name}.ron")))
@@ -350,6 +369,15 @@ mod tests {
         assert_eq!(m.line_ending(), LineEnding::CrLf);
         assert_eq!(text, "héllo\r\nworld".as_bytes());
         assert!(!store.has_failed(&name));
+        // Only the user can read the backups.
+        let mode = |p: PathBuf| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(dir.join("backup")), 0o700);
+        for ext in ["txt", "ron"] {
+            assert_eq!(
+                mode(dir.join("backup").join(format!("{name}.{ext}"))),
+                0o600
+            );
+        }
         // Our own backups are neither orphans nor adoptable.
         assert!(store.orphans().is_empty());
         assert!(store.adopt(&name).is_none());

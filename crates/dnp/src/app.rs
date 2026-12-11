@@ -338,10 +338,12 @@ impl DnpApp {
         if !no_session {
             app.restore_orphans();
         }
-        if crate::crash::last().is_some() {
+        // Told once; Report a Bug still offers the error until it is sent.
+        if let Some(crash) = crate::crash::last().filter(|c| !c.seen) {
             app.notify(tr!(
                 "dnp stopped because of an error last time. Help → Report a Bug can send it to the developer."
             ));
+            crate::crash::mark_seen(&crash);
         }
         if let Some(a) = session_active {
             app.active = a;

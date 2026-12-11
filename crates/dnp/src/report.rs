@@ -120,13 +120,39 @@ impl Scrubber {
         Self { pairs }
     }
 
+    /// Replaces the names where they stand as whole words: not where the
+    /// same letters are part of another word, such as a host called
+    /// "ubuntu" inside the version `0ubuntu0.24.04`.
     pub fn scrub(&self, s: &str) -> String {
         let mut s = s.to_owned();
         for (v, p) in &self.pairs {
-            s = s.replace(v.as_str(), p);
+            s = replace_words(&s, v, p);
         }
         s
     }
+}
+
+fn replace_words(s: &str, word: &str, with: &str) -> String {
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(word) {
+        let end = i + word.len();
+        let before = rest[..i].chars().last().or_else(|| out.chars().last());
+        let after = rest[end..].chars().next();
+        out.push_str(&rest[..i]);
+        if before.is_some_and(part) || after.is_some_and(part) {
+            // Not a whole word: keep its first letter and look further on.
+            let first = word.chars().next().map_or(1, char::len_utf8);
+            out.push_str(&rest[i..i + first]);
+            rest = &rest[i + first..];
+        } else {
+            out.push_str(with);
+            rest = &rest[end..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The distribution's name, as `/etc/os-release` gives it.
@@ -190,6 +216,17 @@ mod tests {
         // Short or common names are left alone.
         let s = Scrubber::new(None, Some("me".into()), Some("root".into()));
         assert_eq!(s.scrub("me root"), "me root");
+        // Only whole words: other words that hold the same letters stay.
+        let s = Scrubber::new(
+            Some("/home/alex".into()),
+            Some("alex".into()),
+            Some("ubuntu".into()),
+        );
+        assert_eq!(
+            s.scrub("Mesa 25.2.8-0ubuntu0.24.04 on ubuntu, /home/alexandra and /home/alex"),
+            "Mesa 25.2.8-0ubuntu0.24.04 on <host>, /home/alexandra and ~"
+        );
+        assert_eq!(s.scrub("alex_b alexalex alex"), "alex_b alexalex <user>");
     }
 
     #[test]
