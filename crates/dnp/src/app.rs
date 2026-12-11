@@ -454,6 +454,8 @@ impl DnpApp {
     }
 
     /// The lowest N no open new file uses, for "new N" (as Notepad++).
+    /// A number is also taken when an open tab shows that name already,
+    /// such as a file saved as "new 2".
     fn free_untitled_number(&self) -> u32 {
         let used: Vec<u32> = self
             .tabs
@@ -461,7 +463,8 @@ impl DnpApp {
             .filter(|t| t.doc.path().is_none())
             .filter_map(|t| t.untitled)
             .collect();
-        lowest_unused(&used)
+        let names: Vec<String> = self.tabs.iter().map(|t| t.doc.display_name()).collect();
+        lowest_unused(&used, |n| names.contains(&tr!("new {n}", n = n)))
     }
 
     /// Names the active tab "new `n`" (a number kept in the session).
@@ -2204,9 +2207,11 @@ fn human_size(bytes: usize) -> String {
 const README: &str = include_str!("../../../README.md");
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
-/// The lowest number from 1 up that is not in `used`.
-fn lowest_unused(used: &[u32]) -> u32 {
-    (1..).find(|n| !used.contains(n)).expect("a free number")
+/// The lowest number from 1 up that is not in `used` and not `taken`.
+fn lowest_unused(used: &[u32], taken: impl Fn(u32) -> bool) -> u32 {
+    (1..)
+        .find(|&n| !used.contains(&n) && !taken(n))
+        .expect("a free number")
 }
 
 #[cfg(test)]
@@ -2229,11 +2234,14 @@ mod tests {
 
     #[test]
     fn new_files_take_the_lowest_free_number() {
-        assert_eq!(lowest_unused(&[]), 1);
-        assert_eq!(lowest_unused(&[1, 2, 3]), 4);
+        let free = |_| false;
+        assert_eq!(lowest_unused(&[], free), 1);
+        assert_eq!(lowest_unused(&[1, 2, 3], free), 4);
         // Closing "new 2" frees its number for the next new file.
-        assert_eq!(lowest_unused(&[1, 3]), 2);
-        assert_eq!(lowest_unused(&[3, 2]), 1);
+        assert_eq!(lowest_unused(&[1, 3], free), 2);
+        assert_eq!(lowest_unused(&[3, 2], free), 1);
+        // A file saved as "new 2" keeps that name from being used twice.
+        assert_eq!(lowest_unused(&[1], |n| n == 2), 3);
     }
 }
 

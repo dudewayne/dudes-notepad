@@ -6,6 +6,12 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A new tab no longer gets the name of an open file: with a file called
+  "new 2" open, the next new tab skips "new 2" instead of showing a second
+  tab with that name.
+
 ## [0.7.0] - 2026-12-11
 
 ### Added
