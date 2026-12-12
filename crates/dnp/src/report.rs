@@ -94,6 +94,7 @@ fn encode(s: &str) -> String {
 
 /// Replaces the home folder, user name and computer name with
 /// placeholders.
+#[derive(Default)]
 pub struct Scrubber {
     /// (Text, placeholder), longest text first.
     pairs: Vec<(String, &'static str)>,

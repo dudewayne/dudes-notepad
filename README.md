@@ -279,6 +279,9 @@ Mouse:
 
 ### Search
 
+- Ctrl+F, Ctrl+H, Ctrl+M and Ctrl+Shift+F put the selected text (one
+  line) into "Find what", or keep the last term, and select it, so
+  typing replaces it.
 - Three modes:
   - **Normal**: the text as typed.
   - **Extended**: also `\n \r \t \0 \\ \xHH`.
@@ -380,7 +383,7 @@ at a time:
 
 Changes apply at once.
 
-dnp keeps its data in `~/.local/share/dnp/`:
+dnp keeps its data in `~/.local/share/dnp/`, a folder only you can open:
 
 | Path | Holds |
 |---|---|

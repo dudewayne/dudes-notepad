@@ -18,14 +18,23 @@ pub(super) struct ReportForm {
     /// The last crash, if one is waiting to be reported.
     crash: Option<Crash>,
     include_crash: bool,
+    /// The System table, gathered and scrubbed when the window opened.
+    system: Vec<(&'static str, String)>,
+    scrub: Scrubber,
 }
 
 impl ReportForm {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(facts: Vec<(&'static str, String)>) -> Self {
         let crash = crate::crash::last();
+        let scrub = Scrubber::from_system();
         Self {
             include_crash: crash.is_some(),
             crash,
+            system: facts
+                .into_iter()
+                .map(|(k, v)| (k, scrub.scrub(&v)))
+                .collect(),
+            scrub,
             ..Self::default()
         }
     }
@@ -33,7 +42,7 @@ impl ReportForm {
 
 impl DnpApp {
     /// System facts for the report: nothing that names a file or a person.
-    fn report_facts(&self) -> Vec<(&'static str, String)> {
+    pub(super) fn report_facts(&self) -> Vec<(&'static str, String)> {
         let build = if cfg!(debug_assertions) {
             "debug"
         } else {
@@ -44,7 +53,14 @@ impl DnpApp {
         let largest = tabs.iter().map(|t| t.doc.len()).max().unwrap_or(0);
         let encodings: BTreeSet<String> = tabs.iter().map(|t| t.doc.encoding.label()).collect();
         let active = &self.tabs[self.active];
-        let (lang, _) = active.lang_label();
+        // In English, like the rest of the report.
+        let lang = match &active.syntax {
+            Some(syn) if syn.error().is_some() => {
+                format!("{} (highlighting failed)", syn.lang().name)
+            }
+            Some(syn) => syn.lang().name.to_owned(),
+            None => "Plain text".to_owned(),
+        };
         let on = |b: bool| if b { "on" } else { "off" };
         vec![
             (
@@ -107,20 +123,15 @@ impl DnpApp {
 
     /// The report as it stands, scrubbed of personal names.
     fn build_report(&self, form: &ReportForm) -> Report {
-        let scrub = Scrubber::from_system();
         Report {
             what: form.what.clone(),
             steps: form.steps.clone(),
-            system: self
-                .report_facts()
-                .into_iter()
-                .map(|(k, v)| (k, scrub.scrub(&v)))
-                .collect(),
+            system: form.system.clone(),
             crash: form
                 .crash
                 .as_ref()
                 .filter(|_| form.include_crash)
-                .map(|c| scrub.scrub(&c.text)),
+                .map(|c| form.scrub.scrub(&c.text)),
         }
     }
 

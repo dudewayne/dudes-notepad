@@ -1318,8 +1318,8 @@ impl DnpApp {
                         tab.view.queue_line_command(op);
                     }
                 };
-                line(ui, tr!("Move Line Up"), "Ctrl+Shift+Up", LineOp::MoveUp);
-                line(ui, tr!("Move Line Down"), "Ctrl+Shift+Down", LineOp::MoveDown);
+                line(ui, tr!("Move Line Up"), "Ctrl+Shift+↑", LineOp::MoveUp);
+                line(ui, tr!("Move Line Down"), "Ctrl+Shift+↓", LineOp::MoveDown);
                 line(ui, tr!("Delete Line"), "Ctrl+Shift+L", LineOp::Delete);
                 match comment {
                     Some(c) => line(ui, tr!("Toggle Comment"), "Ctrl+Q", LineOp::ToggleComment(c)),
@@ -1503,7 +1503,7 @@ impl DnpApp {
                 }
                 ui.separator();
                 if ui.button(tr!("Report a Bug…")).clicked() {
-                    self.report = Some(report::ReportForm::new());
+                    self.report = Some(report::ReportForm::new(self.report_facts()));
                 }
                 ui.separator();
                 if ui.button(tr!("About dnp…")).clicked() {

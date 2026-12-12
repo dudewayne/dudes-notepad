@@ -657,9 +657,16 @@ impl DnpApp {
                     .spacing([8.0, 6.0])
                     .show(ui, |ui| {
                         ui.label(tr!("Find what:"));
-                        let r =
-                            ui.add(TextEdit::singleline(&mut s.query.text).desired_width(340.0));
+                        let mut out = TextEdit::singleline(&mut s.query.text)
+                            .desired_width(340.0)
+                            .show(ui);
+                        let r = out.response;
                         if std::mem::take(&mut s.focus_query) {
+                            // All of it selected, so typing replaces the last term.
+                            out.state.cursor.set_char_range(Some(
+                                egui::text_selection::CCursorRange::select_all(&out.galley),
+                            ));
+                            out.state.store(ui.ctx(), r.id);
                             r.request_focus();
                         }
                         if enter(&r) {

@@ -6,6 +6,21 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Opening the Find window (Ctrl+F, Ctrl+H, Ctrl+M, Ctrl+Shift+F) selects
+  the search term, so typing replaces it.
+- dnp's data folder (`~/.local/share/dnp`) is now readable only by you;
+  it holds the paths of your open and recent files.
+- Move Line Up/Down show their keys as Ctrl+Shift+↑ and ↓, the same in
+  every language, instead of the English "Up" and "Down".
+
+### Fixed
+
+- Report a Bug writes the active tab's language in English, like the rest
+  of the report, and gathers the system facts once instead of on every
+  repaint.
+
 ## [0.7.2] - 2026-12-11
 
 ### Fixed

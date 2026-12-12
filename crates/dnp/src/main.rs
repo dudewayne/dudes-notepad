@@ -56,6 +56,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     let no_session = args.no_session;
+    private_data_dir();
     crash::install();
 
     let options = eframe::NativeOptions {
@@ -76,4 +77,19 @@ fn main() -> anyhow::Result<()> {
         Box::new(move |cc| Ok(Box::new(app::DnpApp::new(cc, open, no_session, socket)))),
     )
     .map_err(|e| anyhow::anyhow!("failed to start dnp: {e}"))
+}
+
+/// Makes dnp's data folder readable by the user alone: it holds unsaved
+/// text, the paths of open and recent files, and the crash note.
+fn private_data_dir() {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let Some(dir) = eframe::storage_dir("dnp") else {
+        return;
+    };
+    let _ = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir);
+    // Also closes a folder that an older dnp created open to others.
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
 }
