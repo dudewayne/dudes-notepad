@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "dnp"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "anyhow",
  "dnp-core",
@@ -864,7 +864,7 @@ dependencies = [
 
 [[package]]
 name = "dnp-core"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -878,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "dnp-syntax"
-version = "0.7.3"
+version = "0.7.4"
 dependencies = [
  "dnp-core",
  "tree-sitter",
