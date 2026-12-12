@@ -6,6 +6,12 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Enter in the Find window's text fields keeps the cursor there, so Enter
+  can be pressed again for the next match. Enter in "Replace with" now
+  finds the next match too.
+
 ## [0.7.3] - 2026-12-12
 
 ### Changed

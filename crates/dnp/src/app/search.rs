@@ -644,8 +644,14 @@ impl DnpApp {
                     ui.selectable_value(&mut s.panel, SearchPanel::Mark, tr!("Mark"));
                 });
                 ui.separator();
+                // A single-line field gives up the focus on Enter: take it
+                // back, so Enter can be pressed again for the next match.
                 let enter = |r: &egui::Response| {
-                    r.lost_focus() && r.ctx.input(|i| i.key_pressed(Key::Enter))
+                    let hit = r.lost_focus() && r.ctx.input(|i| i.key_pressed(Key::Enter));
+                    if hit {
+                        r.request_focus();
+                    }
+                    hit
                 };
                 let default_action = match s.panel {
                     SearchPanel::Files => Action::FindInFiles,
@@ -675,7 +681,11 @@ impl DnpApp {
                         ui.end_row();
                         if s.panel == SearchPanel::Replace {
                             ui.label(tr!("Replace with:"));
-                            ui.add(TextEdit::singleline(&mut s.replace).desired_width(340.0));
+                            let r =
+                                ui.add(TextEdit::singleline(&mut s.replace).desired_width(340.0));
+                            if enter(&r) {
+                                action = Some(default_action);
+                            }
                             ui.end_row();
                         }
                         if s.panel == SearchPanel::Files {
