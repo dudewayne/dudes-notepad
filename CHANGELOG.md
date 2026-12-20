@@ -6,6 +6,8 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-20
+
 ### Fixed
 
 - Files opened with a relative path (`dnp notes.txt`) are remembered with
@@ -311,7 +313,8 @@ First release.
 - Runs natively on X11 and Wayland, including files dropped onto the window.
 - `.deb`, `.rpm` and Arch packages for each release.
 
-[Unreleased]: https://github.com/dudewayne/dudes-notepad/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/dudewayne/dudes-notepad/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/dudewayne/dudes-notepad/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/dudewayne/dudes-notepad/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/dudewayne/dudes-notepad/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/dudewayne/dudes-notepad/compare/v0.7.1...v0.7.2

@@ -8,8 +8,8 @@ repository = "https://github.com/dudewayne/dudes-notepad"
 
 [dependencies]
 anyhow = "1.0.105"
-dnp-core = { version = "0.7.4", path = "../dnp-core" }
-dnp-syntax = { version = "0.7.4", path = "../dnp-syntax" }
+dnp-core = { version = "0.7.5", path = "../dnp-core" }
+dnp-syntax = { version = "0.7.5", path = "../dnp-syntax" }
 eframe = { version = "0.38.0", features = ["persistence"] }
 env_logger = "0.11.12"
 libc = "0.2"
