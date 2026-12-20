@@ -48,7 +48,8 @@ sha256sum --check --ignore-missing SHA256SUMS
 ```
 
 Packages released after 0.7.4 also carry a signed record that GitHub built
-it from this repository's release tag. With the GitHub CLI:
+it from this repository's release tag. With the GitHub CLI (version 2.49 or
+newer; older ones, such as Ubuntu's own package, lack this command):
 
 ```bash
 gh attestation verify dnp_VERSION-1_amd64.deb -R dudewayne/dudes-notepad
