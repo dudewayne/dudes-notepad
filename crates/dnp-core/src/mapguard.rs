@@ -15,7 +15,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Once, OnceLock};
 
-const SLOTS: usize = 256;
+const SLOTS: usize = 4096;
 /// Marks a slot that is being filled in.
 const RESERVED: usize = usize::MAX;
 

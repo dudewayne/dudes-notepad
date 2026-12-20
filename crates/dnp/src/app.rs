@@ -321,7 +321,9 @@ impl DnpApp {
         for (i, f) in session.iter().enumerate() {
             // A tab with unsaved text comes back from its backup.
             let restored = f.backup.as_deref().is_some_and(|b| app.restore_backup(b))
-                || (f.path.is_file() && app.open(f.path.clone()) && {
+                // Older versions could save a relative path: it would name
+                // another file when dnp starts in another folder.
+                || (f.path.is_absolute() && f.path.is_file() && app.open(f.path.clone()) && {
                     app.tab().view.restore(f.cursor, f.top_line);
                     true
                 });
@@ -539,6 +541,9 @@ impl DnpApp {
 
     /// Opens `path` (or switches to it if already open). Returns success.
     fn open(&mut self, path: PathBuf) -> bool {
+        // Absolute, so the session and backups find the same file again
+        // when dnp starts in another folder.
+        let path = std::path::absolute(&path).unwrap_or(path);
         if let Some(i) = self
             .tabs
             .iter()

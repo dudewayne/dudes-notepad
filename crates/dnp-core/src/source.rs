@@ -1,6 +1,7 @@
 //! The read-only original contents of a document.
 
 use std::fs::File;
+use std::io::{self, Read};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -8,6 +9,11 @@ use memmap2::Mmap;
 
 use crate::error::{Error, Result};
 use crate::mapguard::Guard;
+
+/// Most read from a file that reports no size (such as /proc files).
+const MAX_UNSIZED: u64 = 64 << 20;
+/// Largest file read into memory when no truncation guard is free.
+const MAX_UNGUARDED_COPY: usize = 256 << 20;
 
 /// A file mapping protected against truncation by other programs (see
 /// [`crate::mapguard`]).
@@ -43,10 +49,40 @@ impl Source {
             path: path.to_owned(),
             source,
         };
-        let file = File::open(path).map_err(open_err)?;
-        let len = file.metadata().map_err(open_err)?.len();
-        if len == 0 {
-            return Ok(Source::Empty);
+        // Without blocking: opening a named pipe would otherwise wait for a
+        // writer forever. Regular files read the same either way.
+        #[cfg(unix)]
+        let file = {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(path)
+        };
+        #[cfg(not(unix))]
+        let file = File::open(path);
+        let mut file: File = file.map_err(open_err)?;
+        let meta = file.metadata().map_err(open_err)?;
+        if !meta.is_file() {
+            let what = if meta.is_dir() {
+                "it is a folder"
+            } else {
+                "not a regular file (a pipe, socket or device)"
+            };
+            return Err(open_err(io::Error::new(io::ErrorKind::InvalidInput, what)));
+        }
+        if meta.len() == 0 {
+            // Files such as those in /proc report no size, yet have text.
+            let mut bytes = Vec::new();
+            (&mut file)
+                .take(MAX_UNSIZED)
+                .read_to_end(&mut bytes)
+                .map_err(open_err)?;
+            return Ok(if bytes.is_empty() {
+                Source::Empty
+            } else {
+                Source::from_bytes(bytes)
+            });
         }
         // SAFETY: the mapping is read-only. If another process truncates the
         // file while it is open, reads past the new end raise SIGBUS; the
@@ -55,6 +91,10 @@ impl Source {
         #[cfg(unix)]
         let _ = map.advise(memmap2::Advice::Sequential);
         let guard = Guard::new(map.as_ptr(), map.len());
+        if guard.is_none() && map.len() <= MAX_UNGUARDED_COPY {
+            // Every guard slot is taken: a copy cannot be cut short.
+            return Ok(Source::from_bytes(&map[..]));
+        }
         Ok(Source::Mapped(Arc::new(Mapping {
             guard,
             map,
@@ -64,6 +104,11 @@ impl Source {
 
     pub fn from_bytes(bytes: impl Into<Arc<[u8]>>) -> Self {
         Source::Owned(bytes.into())
+    }
+
+    /// Whether the bytes are read from a file mapping.
+    pub fn is_mapped(&self) -> bool {
+        matches!(self, Source::Mapped(_))
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -149,5 +194,25 @@ mod tests {
         assert_eq!(bytes[2 * 4096 + 7], 0); // past the new end: zero, no SIGBUS
         assert_eq!(bytes[bytes.len() - 1], 0);
         assert!(src.was_truncated());
+    }
+
+    #[test]
+    fn special_files() {
+        let dir = tempfile::tempdir().unwrap();
+        // A named pipe is refused at once instead of waiting for a writer.
+        let fifo = dir.path().join("pipe");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: a valid C string path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let err = Source::open(&fifo).err().unwrap().to_string();
+        assert!(err.contains("not a regular file"), "{err}");
+        let err = Source::open(dir.path()).err().unwrap().to_string();
+        assert!(err.contains("folder"), "{err}");
+        // /proc files report no size but have text.
+        let status = Source::open(Path::new("/proc/self/status")).unwrap();
+        assert!(status.as_bytes().starts_with(b"Name:"));
+        // A really empty file stays empty.
+        let empty = tempfile::NamedTempFile::new().unwrap();
+        assert!(Source::open(empty.path()).unwrap().is_empty());
     }
 }

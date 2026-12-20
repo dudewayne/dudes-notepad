@@ -6,6 +6,31 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Files opened with a relative path (`dnp notes.txt`) are remembered with
+  their full path. Before, starting dnp from another folder could restore
+  the session, and unsaved text, onto a different file of the same name.
+  Such entries from older versions are no longer reopened; their unsaved
+  text comes back in a new, unnamed tab.
+- Opening a named pipe, socket or device no longer freezes dnp: it says it
+  is not a regular file. Folders get a clear message too.
+- Files that report no size, such as those in `/proc`, show their text
+  instead of an empty tab.
+- Saving works for a file you may change in a folder you may not (it is
+  then overwritten in place), and keeps hard links and the owner of a
+  file that someone else owns.
+- Crash notes leave out the whole of a file path, spaces included.
+- Truncation protection covers up to 4096 open files instead of 256.
+- A program that connects to the running dnp and stalls no longer holds
+  up `dnp FILE` calls from other terminals.
+
+### Changed
+
+- Release packages carry build provenance, checkable with
+  `gh attestation verify`. The release workflow pins its actions to
+  exact commits.
+
 ## [0.7.4] - 2026-12-12
 
 ### Fixed

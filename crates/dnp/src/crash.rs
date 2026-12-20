@@ -119,10 +119,12 @@ fn redact(message: &str) -> String {
                 }
             }
         } else if (c == '/' || (c == '~' && message[i..].starts_with("~/"))) && starts_word {
+            // File names can hold spaces: the path runs to the end of the
+            // clause (",", ";", ")", ": " or the line), not to a space.
             out.push_str("<path>");
             while chars
                 .peek()
-                .is_some_and(|&(_, d)| !d.is_whitespace() && !",;)".contains(d))
+                .is_some_and(|&(j, d)| !",;)\n".contains(d) && !message[j..].starts_with(": "))
             {
                 chars.next();
             }
@@ -199,11 +201,15 @@ mod tests {
         );
         assert_eq!(
             redact(r#"Os { code: 2, message: "No such file" } at /tmp/my notes.txt, then ~/a/b"#),
-            r#"Os { code: 2, message: "…" } at <path> notes.txt, then <path>"#
+            r#"Os { code: 2, message: "…" } at <path>, then <path>"#
         );
         // Apostrophes inside words and slashes in numbers stay.
         assert_eq!(redact("can't divide 1/2"), "can't divide 1/2");
         assert_eq!(redact("unclosed `secret text"), "unclosed `…");
+        assert_eq!(
+            redact("cannot read /home/u/Tax return 2026.ods: denied\nnext"),
+            "cannot read <path>: denied\nnext"
+        );
     }
 
     /// Real panics, in a child process with its own data folder: one on

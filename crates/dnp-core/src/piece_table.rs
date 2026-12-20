@@ -215,6 +215,13 @@ pub struct PieceTable {
 }
 
 impl PieceTable {
+    /// Reads the original text from `original` from now on: the same bytes
+    /// held elsewhere (in memory instead of a file mapping).
+    pub fn set_original(&mut self, original: Source) {
+        debug_assert_eq!(original.len(), self.original.len());
+        self.original = original;
+    }
+
     /// `orig_nl` must hold every `'\n'` offset of `original`, sorted.
     pub fn new(original: Source, orig_nl: Newlines) -> Self {
         let len = original.len();

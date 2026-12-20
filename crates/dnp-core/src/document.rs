@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, BufWriter, Write};
 use std::ops::Range;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
@@ -40,6 +40,48 @@ struct SaveJob {
     total: usize,
     written: Arc<AtomicUsize>,
     rx: mpsc::Receiver<io::Result<()>>,
+}
+
+/// Whether saving to `path` must overwrite the file itself rather than
+/// replace it with a new one: when its folder does not let us create
+/// files, when it has other hard links, or when someone else owns it.
+/// Replacing would fail, split the links, or make the file ours.
+fn must_write_in_place(path: &Path) -> bool {
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let Ok(meta) = fs::metadata(&target) else {
+        return false; // a new file
+    };
+    let dir = target
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let dir_writable = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes())
+        // SAFETY: a valid C string; access only reads it.
+        .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0);
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    !dir_writable || meta.nlink() > 1 || meta.uid() != me
+}
+
+/// Overwrites `path` itself, keeping its owner, links and attributes. Not
+/// atomic: `snapshot` must not read from this file.
+fn write_in_place(
+    snapshot: &Snapshot,
+    encoding: TextEncoding,
+    path: &Path,
+    progress: impl FnMut(usize),
+) -> io::Result<()> {
+    use std::io::Seek;
+    let file = fs::OpenOptions::new().write(true).open(path)?;
+    {
+        let w = BufWriter::with_capacity(1 << 20, &file);
+        let mut w = EncodingWriter::new(w, encoding)?;
+        snapshot.write_to(&mut w, progress)?;
+        w.finish()?.flush()?;
+    }
+    let end = (&file).stream_position()?;
+    file.set_len(end)?;
+    file.sync_all()
 }
 
 /// Writes to a temp file next to `path`, then renames it over `path`. The
@@ -727,6 +769,10 @@ impl Document {
                 ),
             });
         }
+        let in_place = must_write_in_place(&path);
+        if in_place {
+            self.detach_from(&path);
+        }
         let snapshot = self.snapshot();
         // Typing after this point must not merge into the saved state.
         self.history.break_group();
@@ -738,9 +784,12 @@ impl Document {
         std::thread::Builder::new()
             .name("dnp-save".into())
             .spawn(move || {
-                let result = write_file(&snapshot, encoding, &target, |n| {
-                    progress.store(n, Ordering::Relaxed)
-                });
+                let progress = |n| progress.store(n, Ordering::Relaxed);
+                let result = if in_place {
+                    write_in_place(&snapshot, encoding, &target, progress)
+                } else {
+                    write_file(&snapshot, encoding, &target, progress)
+                };
                 let _ = tx.send(result);
                 on_done();
             })
@@ -754,6 +803,24 @@ impl Document {
             rx,
         });
         Ok(())
+    }
+
+    /// Stops reading the original text from `path`'s mapping (it is about
+    /// to be overwritten): keeps a copy in memory instead.
+    fn detach_from(&mut self, path: &Path) {
+        let same = |a: &Path| {
+            fs::canonicalize(a)
+                .ok()
+                .is_some_and(|a| fs::canonicalize(path).ok() == Some(a))
+        };
+        if !self.source.is_mapped() || !self.path.as_deref().is_some_and(same) {
+            return;
+        }
+        let copy = Source::from_bytes(self.source.as_bytes());
+        if let Some(t) = &mut self.table {
+            t.set_original(copy.clone());
+        }
+        self.source = copy;
     }
 
     pub fn is_saving(&self) -> bool {
@@ -1201,6 +1268,38 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(&path).unwrap(), "# Title");
         assert!(doc.is_editable() && !doc.is_read_only());
+    }
+
+    #[test]
+    fn saving_keeps_hard_links_and_works_in_locked_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        let link = dir.path().join("b.txt");
+        fs::write(&path, "one two three\n".repeat(2000)).unwrap();
+        fs::hard_link(&path, &link).unwrap();
+        let mut doc = wait(Document::open(&path).unwrap());
+        doc.replace(0..3, b"ONE");
+        doc.save().unwrap();
+        // Both names still share one file, which holds the new text.
+        let want = format!("ONE two three\n{}", "one two three\n".repeat(1999));
+        assert_eq!(fs::read_to_string(&link).unwrap(), want);
+        // The document no longer reads the overwritten file, so its text
+        // stays right while editing goes on.
+        doc.replace(4..7, b"TWO");
+        assert_eq!(doc.slice(0..14), b"ONE TWO three\n");
+        assert_eq!(doc.slice(doc.len() - 14..doc.len()), b"one two three\n");
+
+        // A folder that does not allow new files: the file is still saved.
+        fs::remove_file(&link).unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        doc.save().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("ONE TWO three\n")
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap().len(), doc.len());
     }
 
     #[test]

@@ -72,7 +72,9 @@ impl DnpApp {
         };
         let pending = Pending { meta, text };
         // The file may already be open (a session saved before a crash).
-        let path = pending.meta.path.clone();
+        // A relative path (older versions) could name another file now:
+        // such text comes back as a new, unnamed tab.
+        let path = pending.meta.path.clone().filter(|p| p.is_absolute());
         if let Some(i) = self.tabs.iter().position(|t| {
             path.is_some()
                 && t.doc.path() == path.as_deref()

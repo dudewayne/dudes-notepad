@@ -148,16 +148,33 @@ impl Drop for Listener {
 }
 
 fn serve(mut conn: UnixStream, accept: bool) -> Option<OpenRequest> {
-    let _ = conn.set_read_timeout(Some(TIMEOUT));
     let _ = conn.set_write_timeout(Some(TIMEOUT));
-    let mut buf = Vec::new();
-    (&mut conn).take(MAX_REQUEST).read_to_end(&mut buf).ok()?;
+    let buf = read_all(&mut conn, std::time::Instant::now() + TIMEOUT)?;
     let req = parse(&buf)?;
     if !accept {
         return None; // closing without "ok" declines
     }
     conn.write_all(ACK).ok()?;
     Some(req)
+}
+
+/// The whole request, if it arrives by `deadline`: one connection that
+/// trickles bytes must not keep later ones waiting.
+fn read_all(conn: &mut UnixStream, deadline: std::time::Instant) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    let mut chunk = [0; 64 * 1024];
+    loop {
+        let left = deadline.checked_duration_since(std::time::Instant::now())?;
+        conn.set_read_timeout(Some(left.max(Duration::from_millis(1))))
+            .ok()?;
+        match conn.read(&mut chunk) {
+            Ok(0) => return Some(buf),
+            Ok(n) if (buf.len() + n) as u64 <= MAX_REQUEST => buf.extend_from_slice(&chunk[..n]),
+            Ok(_) => return None, // too large
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return None, // timed out or broken
+        }
+    }
 }
 
 fn encode(req: &OpenRequest) -> Vec<u8> {
@@ -267,6 +284,22 @@ mod tests {
         let mut msg = encode(&files(&["/x"]));
         msg.extend_from_slice(&[b'z', 1, 0, 0, 0, b'?']);
         assert_eq!(parse(&msg), Some(files(&["/x"])));
+    }
+
+    #[test]
+    fn a_trickling_client_is_cut_off() {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        client.write_all(b"dnp2\0").unwrap(); // and then nothing more
+        let start = std::time::Instant::now();
+        let deadline = start + Duration::from_millis(300);
+        assert_eq!(read_all(&mut server, deadline), None);
+        assert!(start.elapsed() < Duration::from_secs(2));
+        // A complete request arrives whole.
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        client.write_all(b"dnp1\0/a\0").unwrap();
+        drop(client);
+        let deadline = std::time::Instant::now() + TIMEOUT;
+        assert_eq!(read_all(&mut server, deadline).unwrap(), b"dnp1\0/a\0");
     }
 
     #[test]
