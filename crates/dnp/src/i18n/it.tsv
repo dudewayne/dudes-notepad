@@ -9,14 +9,15 @@
 1. Open a file\n2. …	1. Apri un file\n2. …
 ; bookmarked the lines of the first {n}	; aggiunto un segnalibro alle righe delle prime {n}
 ; the document changed, so no lines were bookmarked	; il documento è cambiato, quindi nessun segnalibro aggiunto
-A bar under the text that finds as you type (Ctrl+Alt+I)	Una barra sotto il testo che cerca mentre si digita (Ctrl+Alt+I)
+A bar under the text that finds as you type	Una barra sotto il testo che cerca mentre si digita
 A file dialog is already open	Una finestra di dialogo dei file è già aperta
 About dnp…	Informazioni su dnp…
-After 3 letters, words from the open files and the language's keywords. Tab or Enter takes one, Esc closes the list. Ctrl+Space shows the list sooner	Dopo 3 lettere, parole dai file aperti e parole chiave del linguaggio. Tab o Invio ne sceglie una, Esc chiude l'elenco. Ctrl+Spazio mostra l'elenco prima
+After 3 letters, words from the open files and the language's keywords. Tab or Enter takes one, Esc closes the list. The "Complete Word" shortcut shows the list sooner	Dopo 3 lettere, parole dai file aperti e parole chiave del linguaggio. Tab o Invio ne sceglie una, Esc chiude l'elenco. La scorciatoia "Completa parola" mostra l'elenco prima
 Allow more than one dnp window	Consenti più di una finestra di dnp
 Also bookmark every line with a match	Aggiungi anche un segnalibro a ogni riga con occorrenze
 Always reload unmodified files	Ricarica sempre i file non modificati
 Auto-detect	Rilevamento automatico
+Back to the default shortcut	Torna alla scorciatoia predefinita
 Back to the theme's colour	Torna al colore del tema
 Background	Sfondo
 Behind a bracket at the cursor that has no partner	Dietro una parentesi al cursore senza corrispondente
@@ -39,10 +40,10 @@ Choose folder	Scegli cartella
 Clear All Bookmarks	Rimuovi tutti i segnalibri
 Clear All Marks	Rimuovi tutte le marcature
 Clear Recent Files	Svuota l'elenco
-Click or press Ctrl+0 for 100%	Fai clic o premi Ctrl+0 per il 100%
+Click a shortcut, then press the new keys. Esc cancels.	Fai clic su una scorciatoia, poi premi i nuovi tasti. Esc annulla.
+Click for 100%	Fai clic per il 100%
 Clone to Other View	Clona nell'altra vista
 Close	Chiudi
-Close (Ctrl+W)	Chiudi (Ctrl+W)
 Close All	Chiudi tutto
 Close Others	Chiudi gli altri
 Close results	Chiudi i risultati
@@ -51,6 +52,7 @@ Colors	Colori
 Column Selection Mode	Modalità selezione a colonne
 Column selection mode	Modalità selezione a colonne
 Column selection: Alt+drag, Alt+Shift+arrows	Selezione a colonne: Alt+trascina, Alt+Maiusc+frecce
+Complete Word	Completa parola
 Convert to	Converti in
 Copy	Copia
 Copy (Ctrl+C)	Copia (Ctrl+C)
@@ -76,7 +78,7 @@ Directory not found	Cartella non trovata
 Directory:	Cartella:
 Don't Save	Non salvare
 Drag and Shift+arrows select columns (otherwise: Alt+drag, Alt+Shift+arrows)	Trascinare e Maiusc+frecce selezionano colonne (altrimenti: Alt+trascina, Alt+Maiusc+frecce)
-Duplicate line: Ctrl+D	Duplica riga: Ctrl+D
+Duplicate Line	Duplica riga
 Each theme keeps its own colours.	Ogni tema mantiene i propri colori.
 Edit	Modifica
 Editing	Modifica
@@ -99,7 +101,6 @@ Find in Files…	Trova nei file…
 Find what:	Trova:
 Find:	Trova:
 Find…	Trova…
-Find… (Ctrl+F)	Trova… (Ctrl+F)
 Fold All	Comprimi tutto
 Fold Current Block	Comprimi il blocco corrente
 Folding	Compressione
@@ -153,14 +154,15 @@ Move Line Down	Sposta riga giù
 Move Line Up	Sposta riga su
 Move to Other View	Sposta nell'altra vista
 New	Nuovo
-New (Ctrl+N)	Nuovo (Ctrl+N)
 New Private Window	Nuova finestra privata
 Next Bookmark	Segnalibro successivo
+Next Tab	Scheda successiva
 Next match (Enter)	Occorrenza successiva (Invio)
-No bookmarks in this file (Ctrl+F2 or click next to a line number)	Nessun segnalibro in questo file (Ctrl+F2 o clic accanto a un numero di riga)
+No bookmarks in this file (click next to a line number to set one)	Nessun segnalibro in questo file (fai clic accanto a un numero di riga per metterne uno)
 No comment syntax for this language (pick one in the Language menu)	Nessuna sintassi di commento per questo linguaggio (scegline uno nel menu Linguaggio)
-No macro recorded yet (Ctrl+Shift+R)	Nessuna macro registrata (Ctrl+Maiusc+R)
+No macro recorded yet	Nessuna macro registrata
 No recent files	Nessun file recente
+None	Nessuna
 Normal	Normale
 Not found	Non trovato
 Not highlighted: {lang} files are highlighted up to {size}	Non evidenziato: i file {lang} sono evidenziati fino a {size}
@@ -171,7 +173,6 @@ Open Containing Folder	Apri la cartella che lo contiene
 Open Link	Apri link
 Open on GitHub	Apri su GitHub
 Open…	Apri…
-Open… (Ctrl+O)	Apri… (Ctrl+O)
 Or click next to a line number	Oppure fai clic accanto a un numero di riga
 Page {n} of {count}	Pagina {n} di {count}
 Paste	Incolla
@@ -184,7 +185,9 @@ Playback	Esegui
 Preferences	Preferenze
 Preferences…	Preferenze…
 Preparing to print…	Preparazione della stampa…
+Press the keys…	Premi i tasti…
 Previous Bookmark	Segnalibro precedente
+Previous Tab	Scheda precedente
 Previous match (Shift+Enter)	Occorrenza precedente (Maiusc+Invio)
 Printing cancelled	Stampa annullata
 Printing failed	Stampa non riuscita
@@ -200,9 +203,8 @@ Read-only until line indexing finishes	Sola lettura finché l'indicizzazione del
 Read-only: editing {encoding} files is not supported yet	Sola lettura: la modifica dei file {encoding} non è ancora supportata
 Recent Files	File recenti
 Recent files are not remembered	I file recenti non vengono ricordati
-Recording a macro (Ctrl+Shift+R to stop)	Registrazione di una macro (Ctrl+Maiusc+R per fermare)
+Recording a macro	Registrazione di una macro
 Redo	Ripeti
-Redo (Ctrl+Y)	Ripeti (Ctrl+Y)
 Regular expression	Espressione regolare
 Reload	Ricarica
 Reload files changed on disk without asking	Ricarica senza chiedere i file modificati sul disco
@@ -210,6 +212,7 @@ Reload silently when there are no unsaved changes; follows the end of the file i
 Reloaded {name}	{name} ricaricato
 Reloading discards your unsaved changes.	Ricaricare scarta le modifiche non salvate.
 Remember recently opened files	Ricorda i file aperti di recente
+Remove the shortcut	Rimuovi la scorciatoia
 Reopen the last session's files on start	Riapri i file dell'ultima sessione all'avvio
 Reopen with Encoding	Riapri con la codifica
 Replace	Sostituisci
@@ -219,12 +222,12 @@ Replace All stopped; nothing was replaced	Sostituisci tutto interrotto; nulla è
 Replace with:	Sostituisci con:
 Replaced {n} occurrences	{n} occorrenze sostituite
 Replace…	Sostituisci…
-Replace… (Ctrl+H)	Sostituisci… (Ctrl+H)
 Report a Bug	Segnala un bug
 Report a Bug…	Segnala un bug…
 Report copied	Rapporto copiato
 Reset	Ripristina
 Reset All Colors	Ripristina tutti i colori
+Reset All Shortcuts	Ripristina tutte le scorciatoie
 Restore Default Zoom	Ripristina lo zoom predefinito
 Restored unsaved text of {restored} tab(s) from a run that did not exit cleanly	Ripristinato il testo non salvato di {restored} scheda/e da un'esecuzione non chiusa correttamente
 Run	Esegui
@@ -233,7 +236,6 @@ Run a Macro Multiple Times…	Esegui una macro più volte…
 Run until the end of file	Esegui fino alla fine del file
 Rust regex syntax; in the replacement:	Sintassi regex di Rust; nella sostituzione:
 Save	Salva
-Save (Ctrl+S)	Salva (Ctrl+S)
 Save All	Salva tutto
 Save As…	Salva con nome…
 Save changes to "{name}"?	Salvare le modifiche a "{name}"?
@@ -259,6 +261,7 @@ Selection	Selezione
 Selection too large to copy (limit {n} MiB)	Selezione troppo grande da copiare (limite {n} MiB)
 Sent to the default printer (lp)	Inviato alla stampante predefinita (lp)
 Sent to the printer	Inviato alla stampante
+Shortcuts	Scorciatoie
 Show All Characters	Mostra tutti i caratteri
 Show End of Line	Mostra fine riga
 Show Symbol	Mostra simboli
@@ -274,6 +277,7 @@ Source code on GitHub	Codice sorgente su GitHub
 Space dots, tab arrows and line endings (View → Show Symbol)	Punti per gli spazi, frecce per le tabulazioni e fine riga (Visualizza → Mostra simboli)
 Spaces as dots, tabs as arrows	Spazi come punti, tabulazioni come frecce
 Start Recording	Avvia registrazione
+Start or Stop Recording	Avvia o ferma registrazione
 Steps to make it happen again:	Passi per riprodurlo:
 Stop	Interrompi
 Stop Recording	Ferma registrazione
@@ -303,12 +307,12 @@ Trim Trailing Spaces	Rimuovi spazi finali
 Turning this off also clears the list	Disattivandola si svuota anche l'elenco
 Type to search	Digita per cercare
 Undo	Annulla
-Undo (Ctrl+Z)	Annulla (Ctrl+Z)
 Unfold All	Espandi tutto
 Unfold Current Block	Espandi il blocco corrente
 Unmatched bracket	Parentesi senza corrispondente
 Unsaved changes	Modifiche non salvate
 Unsaved text still comes back, as long as keeping unsaved changes on exit (Files page) is on.	Il testo non salvato ritorna comunque, finché è attivo il mantenimento delle modifiche non salvate all'uscita (pagina File).
+Use It Here	Usala qui
 Version {version}	Versione {version}
 View	Visualizza
 Wait until the file has loaded to print it	Attendi il caricamento del file per stamparlo
@@ -317,16 +321,13 @@ When off, opening a file while dnp runs adds it as a tab to the running window. 
 Whitespace symbols	Simboli di spaziatura
 Whole word	Parola intera
 Whole words, ignoring case, in the visible lines	Parole intere, senza distinguere maiuscole, nelle righe visibili
-Word Wrap   Alt+Z	A capo automatico   Alt+Z
+Word Wrap	A capo automatico
 Word wrap	A capo automatico
 Wrap around	Ricomincia dall'inizio
 Wrap long lines at the window edge	Manda a capo le righe lunghe al bordo della finestra
-Wrap long lines at the window edge (View → Word Wrap, Alt+Z)	Manda a capo le righe lunghe al bordo della finestra (Visualizza → A capo automatico, Alt+Z)
 Zoom In	Ingrandisci
-Zoom In (Ctrl++)	Ingrandisci (Ctrl++)
 Zoom Out	Riduci
-Zoom Out (Ctrl+-)	Riduci (Ctrl+-)
-Zoom also with Ctrl+mouse wheel or Ctrl+Plus/Minus.	Zoom anche con Ctrl+rotellina o Ctrl+Più/Meno.
+Zoom also with Ctrl+mouse wheel.	Zoom anche con Ctrl+rotellina.
 Zoom {percent}%	Zoom {percent}%
 Zoom:	Zoom:
 dnp adds facts about your system to what you write: versions, desktop, graphics, settings, and the size and encoding of the open files. It leaves out file names, paths, your text, and user and computer names.	dnp aggiunge a ciò che scrivi informazioni sul sistema: versioni, desktop, grafica, impostazioni, e dimensione e codifica dei file aperti. Esclude nomi di file, percorsi, il tuo testo e i nomi utente e del computer.
@@ -341,6 +342,9 @@ printing was cancelled	la stampa è stata annullata
 saving…	salvataggio…
 times	volte
 unsaved	non salvato
+{keys} cannot be changed.	{keys} non si può cambiare.
+{keys} is used by "{command}".	{keys} è usata da "{command}".
+{keys} needs Ctrl or Alt, unless it is a function key.	{keys} richiede Ctrl o Alt, a meno che sia un tasto funzione.
 {license} license	Licenza {license}
 {names} changed on disk since its unsaved text was kept; Undo shows the disk version	{names} è cambiato sul disco da quando il suo testo non salvato è stato conservato; Annulla mostra la versione su disco
 {n} files searched…	{n} file cercati…

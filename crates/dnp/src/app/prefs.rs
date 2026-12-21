@@ -7,6 +7,7 @@ use eframe::egui;
 use super::DnpApp;
 use crate::editor::Palette;
 use crate::settings::{ColorItem, Settings, ThemeChoice, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use crate::shortcuts::Command;
 
 /// The pages in the window's sidebar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,15 +17,17 @@ pub(super) enum Page {
     Editing,
     Files,
     Privacy,
+    Shortcuts,
     Colors,
 }
 
 impl Page {
-    const ALL: [Page; 5] = [
+    const ALL: [Page; 6] = [
         Page::General,
         Page::Editing,
         Page::Files,
         Page::Privacy,
+        Page::Shortcuts,
         Page::Colors,
     ];
 
@@ -34,6 +37,7 @@ impl Page {
             Page::Editing => tr!("Editing"),
             Page::Files => tr!("Files"),
             Page::Privacy => tr!("Privacy"),
+            Page::Shortcuts => tr!("Shortcuts"),
             Page::Colors => tr!("Colors"),
         }
     }
@@ -58,6 +62,7 @@ impl DnpApp {
         let mut close = false;
         let private = self.private;
         let page = &mut self.prefs_page;
+        let keys_page = &mut self.keys_page;
         let s = &mut self.settings;
         let shown = egui::Window::new(tr!("Preferences"))
             .id(egui::Id::unique("preferences-pages"))
@@ -85,6 +90,7 @@ impl DnpApp {
                                 Page::Editing => editing(ui, s),
                                 Page::Files => files(ui, s, private),
                                 Page::Privacy => privacy(ui, s, private),
+                                Page::Shortcuts => keys_page.show(ui, &mut s.shortcuts),
                                 Page::Colors => colors(ui, s),
                             }
                         },
@@ -189,15 +195,14 @@ fn general(ui: &mut egui::Ui, s: &mut Settings) {
             });
             ui.end_row();
         });
-    ui.label(
-        egui::RichText::new(tr!("Zoom also with Ctrl+mouse wheel or Ctrl+Plus/Minus.")).weak(),
-    );
+    ui.label(egui::RichText::new(tr!("Zoom also with Ctrl+mouse wheel.")).weak());
 
     ui.add_space(12.0);
     ui.checkbox(&mut s.show_toolbar, tr!("Show the toolbar"));
     ui.checkbox(&mut s.show_quick_search, tr!("Show the quick search bar"))
-        .on_hover_text(tr!(
-            "A bar under the text that finds as you type (Ctrl+Alt+I)"
+        .on_hover_text(s.shortcuts.hint(
+            tr!("A bar under the text that finds as you type"),
+            Command::QuickSearch,
         ));
     ui.checkbox(
         &mut s.allow_multiple_instances,
@@ -211,9 +216,10 @@ fn general(ui: &mut egui::Ui, s: &mut Settings) {
 
 fn editing(ui: &mut egui::Ui, s: &mut Settings) {
     ui.checkbox(&mut s.word_wrap, tr!("Word wrap"))
-        .on_hover_text(tr!(
-            "Wrap long lines at the window edge (View → Word Wrap, Alt+Z)"
-        ));
+        .on_hover_text(
+            s.shortcuts
+                .hint(tr!("Wrap long lines at the window edge"), Command::WordWrap),
+        );
     ui.checkbox(&mut s.column_mode, tr!("Column selection mode"))
         .on_hover_text(tr!("Plain drags and Shift+arrows select columns"));
     ui.checkbox(
@@ -224,8 +230,8 @@ fn editing(ui: &mut egui::Ui, s: &mut Settings) {
     ui.checkbox(&mut s.auto_complete, tr!("Suggest words while typing"))
         .on_hover_text(tr!(
             "After 3 letters, words from the open files and the language's \
-             keywords. Tab or Enter takes one, Esc closes the list. \
-             Ctrl+Space shows the list sooner"
+             keywords. Tab or Enter takes one, Esc closes the list. The \
+             \"Complete Word\" shortcut shows the list sooner"
         ));
     ui.add_space(12.0);
     ui.checkbox(&mut s.show_whitespace, tr!("Show spaces and tabs"))

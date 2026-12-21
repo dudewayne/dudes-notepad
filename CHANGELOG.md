@@ -6,6 +6,23 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Edit → Preferences → Shortcuts: change, remove or reset the keyboard
+  shortcut of every command. Commands that had none, such as Save All,
+  Close All, Exit and the sort commands, can now get one.
+- Edit → Duplicate Line.
+
+### Changed
+
+- Shortcuts only react to their exact keys: Ctrl+Shift+O, for example, no
+  longer opens a file as Ctrl+O does.
+
+### Fixed
+
+- Playing a macro that moves up or down with the keyboard no longer crashes
+  dnp.
+
 ## [0.9.0] - 2026-12-21
 
 ### Added

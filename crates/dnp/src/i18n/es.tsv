@@ -9,14 +9,15 @@
 1. Open a file\n2. …	1. Abrir un archivo\n2. …
 ; bookmarked the lines of the first {n}	; se marcaron las líneas de las primeras {n}
 ; the document changed, so no lines were bookmarked	; el documento cambió, así que no se marcó ninguna línea
-A bar under the text that finds as you type (Ctrl+Alt+I)	Una barra bajo el texto que busca mientras escribe (Ctrl+Alt+I)
+A bar under the text that finds as you type	Una barra bajo el texto que busca mientras escribe
 A file dialog is already open	Ya hay un diálogo de archivos abierto
 About dnp…	Acerca de dnp…
-After 3 letters, words from the open files and the language's keywords. Tab or Enter takes one, Esc closes the list. Ctrl+Space shows the list sooner	Tras 3 letras, palabras de los archivos abiertos y palabras clave del lenguaje. Tab o Intro elige una, Esc cierra la lista. Ctrl+Espacio muestra la lista antes
+After 3 letters, words from the open files and the language's keywords. Tab or Enter takes one, Esc closes the list. The "Complete Word" shortcut shows the list sooner	Tras 3 letras, palabras de los archivos abiertos y palabras clave del lenguaje. Tab o Intro elige una, Esc cierra la lista. El atajo «Completar palabra» muestra la lista antes
 Allow more than one dnp window	Permitir más de una ventana de dnp
 Also bookmark every line with a match	Marcar también cada línea con coincidencias
 Always reload unmodified files	Recargar siempre los archivos sin cambios
 Auto-detect	Detectar automáticamente
+Back to the default shortcut	Volver al atajo predeterminado
 Back to the theme's colour	Volver al color del tema
 Background	Fondo
 Behind a bracket at the cursor that has no partner	Detrás de un corchete en el cursor sin pareja
@@ -39,10 +40,10 @@ Choose folder	Elegir carpeta
 Clear All Bookmarks	Borrar todos los marcadores
 Clear All Marks	Borrar todas las marcas
 Clear Recent Files	Vaciar la lista
-Click or press Ctrl+0 for 100%	Haga clic o pulse Ctrl+0 para 100 %
+Click a shortcut, then press the new keys. Esc cancels.	Haga clic en un atajo y pulse las nuevas teclas. Esc cancela.
+Click for 100%	Haga clic para 100 %
 Clone to Other View	Clonar en la otra vista
 Close	Cerrar
-Close (Ctrl+W)	Cerrar (Ctrl+W)
 Close All	Cerrar todo
 Close Others	Cerrar los demás
 Close results	Cerrar resultados
@@ -51,6 +52,7 @@ Colors	Colores
 Column Selection Mode	Modo de selección en columna
 Column selection mode	Modo de selección en columna
 Column selection: Alt+drag, Alt+Shift+arrows	Selección en columna: Alt+arrastrar, Alt+Mayús+flechas
+Complete Word	Completar palabra
 Convert to	Convertir a
 Copy	Copiar
 Copy (Ctrl+C)	Copiar (Ctrl+C)
@@ -76,7 +78,7 @@ Directory not found	Carpeta no encontrada
 Directory:	Carpeta:
 Don't Save	No guardar
 Drag and Shift+arrows select columns (otherwise: Alt+drag, Alt+Shift+arrows)	Arrastrar y Mayús+flechas seleccionan columnas (si no: Alt+arrastrar, Alt+Mayús+flechas)
-Duplicate line: Ctrl+D	Duplicar línea: Ctrl+D
+Duplicate Line	Duplicar línea
 Each theme keeps its own colours.	Cada tema conserva sus propios colores.
 Edit	Editar
 Editing	Edición
@@ -99,7 +101,6 @@ Find in Files…	Buscar en archivos…
 Find what:	Buscar:
 Find:	Buscar:
 Find…	Buscar…
-Find… (Ctrl+F)	Buscar… (Ctrl+F)
 Fold All	Plegar todo
 Fold Current Block	Plegar el bloque actual
 Folding	Plegado
@@ -153,14 +154,15 @@ Move Line Down	Bajar línea
 Move Line Up	Subir línea
 Move to Other View	Mover a la otra vista
 New	Nuevo
-New (Ctrl+N)	Nuevo (Ctrl+N)
 New Private Window	Nueva ventana privada
 Next Bookmark	Marcador siguiente
+Next Tab	Pestaña siguiente
 Next match (Enter)	Siguiente coincidencia (Intro)
-No bookmarks in this file (Ctrl+F2 or click next to a line number)	No hay marcadores en este archivo (Ctrl+F2 o clic junto a un número de línea)
+No bookmarks in this file (click next to a line number to set one)	No hay marcadores en este archivo (haga clic junto a un número de línea para poner uno)
 No comment syntax for this language (pick one in the Language menu)	Este lenguaje no tiene sintaxis de comentarios (elija uno en el menú Lenguaje)
-No macro recorded yet (Ctrl+Shift+R)	Aún no hay ninguna macro grabada (Ctrl+Mayús+R)
+No macro recorded yet	Aún no hay ninguna macro grabada
 No recent files	No hay archivos recientes
+None	Ninguno
 Normal	Normal
 Not found	No encontrado
 Not highlighted: {lang} files are highlighted up to {size}	Sin resaltar: los archivos {lang} se resaltan hasta {size}
@@ -171,7 +173,6 @@ Open Containing Folder	Abrir la carpeta contenedora
 Open Link	Abrir enlace
 Open on GitHub	Abrir en GitHub
 Open…	Abrir…
-Open… (Ctrl+O)	Abrir… (Ctrl+O)
 Or click next to a line number	O haga clic junto a un número de línea
 Page {n} of {count}	Página {n} de {count}
 Paste	Pegar
@@ -184,7 +185,9 @@ Playback	Reproducir
 Preferences	Preferencias
 Preferences…	Preferencias…
 Preparing to print…	Preparando la impresión…
+Press the keys…	Pulse las teclas…
 Previous Bookmark	Marcador anterior
+Previous Tab	Pestaña anterior
 Previous match (Shift+Enter)	Coincidencia anterior (Mayús+Intro)
 Printing cancelled	Impresión cancelada
 Printing failed	Falló la impresión
@@ -200,9 +203,8 @@ Read-only until line indexing finishes	Solo lectura hasta que termine la indexac
 Read-only: editing {encoding} files is not supported yet	Solo lectura: aún no se pueden editar archivos {encoding}
 Recent Files	Archivos recientes
 Recent files are not remembered	Los archivos recientes no se recuerdan
-Recording a macro (Ctrl+Shift+R to stop)	Grabando una macro (Ctrl+Mayús+R para detener)
+Recording a macro	Grabando una macro
 Redo	Rehacer
-Redo (Ctrl+Y)	Rehacer (Ctrl+Y)
 Regular expression	Expresión regular
 Reload	Recargar
 Reload files changed on disk without asking	Recargar sin preguntar los archivos cambiados en el disco
@@ -210,6 +212,7 @@ Reload silently when there are no unsaved changes; follows the end of the file i
 Reloaded {name}	{name} recargado
 Reloading discards your unsaved changes.	Recargar descarta sus cambios sin guardar.
 Remember recently opened files	Recordar los archivos abiertos recientemente
+Remove the shortcut	Quitar el atajo
 Reopen the last session's files on start	Volver a abrir los archivos de la última sesión al iniciar
 Reopen with Encoding	Reabrir con la codificación
 Replace	Reemplazar
@@ -219,12 +222,12 @@ Replace All stopped; nothing was replaced	Reemplazar todo detenido; no se reempl
 Replace with:	Reemplazar con:
 Replaced {n} occurrences	{n} apariciones reemplazadas
 Replace…	Reemplazar…
-Replace… (Ctrl+H)	Reemplazar… (Ctrl+H)
 Report a Bug	Informar de un error
 Report a Bug…	Informar de un error…
 Report copied	Informe copiado
 Reset	Restablecer
 Reset All Colors	Restablecer todos los colores
+Reset All Shortcuts	Restablecer todos los atajos
 Restore Default Zoom	Restaurar el zoom predeterminado
 Restored unsaved text of {restored} tab(s) from a run that did not exit cleanly	Se restauró el texto sin guardar de {restored} pestaña(s) de una ejecución que no terminó bien
 Run	Ejecutar
@@ -233,7 +236,6 @@ Run a Macro Multiple Times…	Ejecutar una macro varias veces…
 Run until the end of file	Ejecutar hasta el final del archivo
 Rust regex syntax; in the replacement:	Sintaxis regex de Rust; en el reemplazo:
 Save	Guardar
-Save (Ctrl+S)	Guardar (Ctrl+S)
 Save All	Guardar todo
 Save As…	Guardar como…
 Save changes to "{name}"?	¿Guardar los cambios en "{name}"?
@@ -259,6 +261,7 @@ Selection	Selección
 Selection too large to copy (limit {n} MiB)	Selección demasiado grande para copiar (límite {n} MiB)
 Sent to the default printer (lp)	Enviado a la impresora predeterminada (lp)
 Sent to the printer	Enviado a la impresora
+Shortcuts	Atajos
 Show All Characters	Mostrar todos los caracteres
 Show End of Line	Mostrar fin de línea
 Show Symbol	Mostrar símbolos
@@ -274,6 +277,7 @@ Source code on GitHub	Código fuente en GitHub
 Space dots, tab arrows and line endings (View → Show Symbol)	Puntos de espacio, flechas de tabulación y finales de línea (Vista → Mostrar símbolos)
 Spaces as dots, tabs as arrows	Espacios como puntos, tabulaciones como flechas
 Start Recording	Iniciar grabación
+Start or Stop Recording	Iniciar o detener grabación
 Steps to make it happen again:	Pasos para reproducirlo:
 Stop	Detener
 Stop Recording	Detener grabación
@@ -303,12 +307,12 @@ Trim Trailing Spaces	Eliminar espacios finales
 Turning this off also clears the list	Al desactivarlo también se vacía la lista
 Type to search	Escriba para buscar
 Undo	Deshacer
-Undo (Ctrl+Z)	Deshacer (Ctrl+Z)
 Unfold All	Desplegar todo
 Unfold Current Block	Desplegar el bloque actual
 Unmatched bracket	Corchete sin pareja
 Unsaved changes	Cambios sin guardar
 Unsaved text still comes back, as long as keeping unsaved changes on exit (Files page) is on.	El texto sin guardar vuelve igualmente, mientras esté activado conservar los cambios sin guardar al salir (página Archivos).
+Use It Here	Usarlo aquí
 Version {version}	Versión {version}
 View	Vista
 Wait until the file has loaded to print it	Espere a que se cargue el archivo para imprimirlo
@@ -317,16 +321,13 @@ When off, opening a file while dnp runs adds it as a tab to the running window. 
 Whitespace symbols	Símbolos de espacio en blanco
 Whole word	Palabra completa
 Whole words, ignoring case, in the visible lines	Palabras completas, sin distinguir mayúsculas, en las líneas visibles
-Word Wrap   Alt+Z	Ajuste de línea   Alt+Z
+Word Wrap	Ajuste de línea
 Word wrap	Ajuste de línea
 Wrap around	Dar la vuelta
 Wrap long lines at the window edge	Ajustar las líneas largas al borde de la ventana
-Wrap long lines at the window edge (View → Word Wrap, Alt+Z)	Ajustar las líneas largas al borde de la ventana (Vista → Ajuste de línea, Alt+Z)
 Zoom In	Acercar
-Zoom In (Ctrl++)	Acercar (Ctrl++)
 Zoom Out	Alejar
-Zoom Out (Ctrl+-)	Alejar (Ctrl+-)
-Zoom also with Ctrl+mouse wheel or Ctrl+Plus/Minus.	También se hace zoom con Ctrl+rueda del ratón o Ctrl+Más/Menos.
+Zoom also with Ctrl+mouse wheel.	También se hace zoom con Ctrl+rueda del ratón.
 Zoom {percent}%	Zoom {percent} %
 Zoom:	Zoom:
 dnp adds facts about your system to what you write: versions, desktop, graphics, settings, and the size and encoding of the open files. It leaves out file names, paths, your text, and user and computer names.	dnp añade a lo que escriba datos de su sistema: versiones, escritorio, gráficos, configuración, y el tamaño y la codificación de los archivos abiertos. Omite nombres de archivo, rutas, su texto y los nombres de usuario y de equipo.
@@ -341,6 +342,9 @@ printing was cancelled	se canceló la impresión
 saving…	guardando…
 times	veces
 unsaved	sin guardar
+{keys} cannot be changed.	{keys} no se puede cambiar.
+{keys} is used by "{command}".	«{command}» ya usa {keys}.
+{keys} needs Ctrl or Alt, unless it is a function key.	{keys} necesita Ctrl o Alt, salvo que sea una tecla de función.
 {license} license	Licencia {license}
 {names} changed on disk since its unsaved text was kept; Undo shows the disk version	{names} cambió en el disco desde que se guardó su texto sin guardar; Deshacer muestra la versión del disco
 {n} files searched…	{n} archivos buscados…

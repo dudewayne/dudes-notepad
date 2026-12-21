@@ -209,12 +209,19 @@ impl IndentFolds {
 }
 
 /// The lines folds hide, and the mapping between lines and visible lines.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct FoldMap {
     /// Sorted, disjoint, non-adjacent ranges of hidden lines.
     hidden: Vec<Range<usize>>,
     /// Hidden lines before each range (one more entry: the total).
     before: Vec<usize>,
+}
+
+impl Default for FoldMap {
+    /// Hides nothing.
+    fn default() -> Self {
+        Self::new(&BTreeSet::new(), &Regions::default())
+    }
 }
 
 impl FoldMap {
@@ -309,6 +316,13 @@ mod tests {
         let snap = PieceTable::from_bytes(text.as_bytes()).snapshot();
         let r = indent_regions(&snap, &AtomicBool::new(false)).unwrap();
         r.headers().map(|h| (h, r.end_of(h).unwrap())).collect()
+    }
+
+    #[test]
+    fn default_map_hides_nothing() {
+        let m = FoldMap::default();
+        assert_eq!((m.to_visible(3), m.from_visible(3)), (3, 3));
+        assert_eq!(m.visible_count(5), 5);
     }
 
     #[test]

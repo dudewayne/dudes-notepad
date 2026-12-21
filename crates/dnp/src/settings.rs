@@ -68,6 +68,8 @@ pub struct Settings {
     pub colors_light: ColorOverrides,
     /// Editor colours chosen in Preferences, for the Dark Light theme.
     pub colors_dark_light: ColorOverrides,
+    /// Keyboard shortcuts chosen in Preferences.
+    pub shortcuts: crate::shortcuts::Shortcuts,
 }
 
 /// Editor colours that differ from the theme's, as unmultiplied RGBA by
@@ -212,6 +214,7 @@ impl Default for Settings {
             colors_dark: ColorOverrides::new(),
             colors_light: ColorOverrides::new(),
             colors_dark_light: ColorOverrides::new(),
+            shortcuts: Default::default(),
         }
     }
 }

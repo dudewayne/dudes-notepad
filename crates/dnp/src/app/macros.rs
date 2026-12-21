@@ -6,6 +6,7 @@ use eframe::egui::{self, Event, Key, TextEdit};
 
 use super::DnpApp;
 use crate::editor;
+use crate::shortcuts::Command;
 
 /// Safety limit for "until the end of the file".
 const MAX_RUNS: usize = 1_000_000;
@@ -73,7 +74,11 @@ impl DnpApp {
             self.toggle_recording();
         }
         if self.macros.last.is_empty() {
-            return self.notify(tr!("No macro recorded yet (Ctrl+Shift+R)"));
+            let text = self
+                .settings
+                .shortcuts
+                .hint(tr!("No macro recorded yet"), Command::RecordMacro);
+            return self.notify(text);
         }
         let events = self.macros.last.clone();
         let tab = &mut self.tabs[self.active];

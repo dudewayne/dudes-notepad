@@ -153,6 +153,17 @@ does not stop dnp and is not noted.
 
 ## Keyboard shortcuts
 
+These are the defaults. Edit → Preferences → Shortcuts changes them: click
+a command's keys, then press the new ones.
+
+- Every shortcut needs Ctrl or Alt, or is a function key.
+- Keys another command already has are only taken after you confirm it.
+- × removes a shortcut, ⟲ brings back the default.
+- Menu commands without default keys, such as Save All or Sort Lines
+  Ascending, can get some there too.
+- Fixed are cut, copy and paste, the keys that move the cursor, select or
+  delete, and Esc.
+
 | Keys | Action |
 |---|---|
 | Ctrl+N / Ctrl+O / Ctrl+W | New / open / close tab |
@@ -410,6 +421,7 @@ at a time:
 | Editing | word wrap, column selection mode, smart highlighting, word completion, spaces and tabs, line endings |
 | Files | keeping unsaved changes on exit, reloading files changed on disk |
 | Privacy | remembering recently opened files, reopening the last session's files |
+| Shortcuts | the keys of every command (see [Keyboard shortcuts](#keyboard-shortcuts)) |
 | Colors | the editor's colours, for each theme |
 
 Changes apply at once.

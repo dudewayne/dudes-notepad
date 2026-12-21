@@ -12,6 +12,7 @@ mod instance;
 mod print;
 mod report;
 mod settings;
+mod shortcuts;
 mod wayland_dnd;
 
 /// Shown in the title bar and the About dialog.

@@ -8,6 +8,7 @@ use eframe::egui::{self, Color32, Painter, Pos2, Rect, Sense, Stroke, pos2, vec2
 use super::DnpApp;
 use super::search::SearchPanel;
 use crate::editor;
+use crate::shortcuts::Command;
 use dnp_core::Document;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,30 +42,32 @@ impl DnpApp {
         let mut clicked = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            let keys = &self.settings.shortcuts;
+            let tip = |cmd: Command| keys.hint(cmd.label(), cmd);
             let mut tool = |ui: &mut egui::Ui, icon, tip: &str, enabled| {
                 if tool_button(ui, icon, tip, enabled) {
                     clicked = Some(icon);
                 }
             };
-            tool(ui, Icon::New, tr!("New (Ctrl+N)"), true);
-            tool(ui, Icon::Open, tr!("Open… (Ctrl+O)"), true);
-            tool(ui, Icon::Save, tr!("Save (Ctrl+S)"), modified);
-            tool(ui, Icon::SaveAll, tr!("Save All"), any_modified);
-            tool(ui, Icon::Close, tr!("Close (Ctrl+W)"), true);
-            tool(ui, Icon::CloseAll, tr!("Close All"), true);
+            tool(ui, Icon::New, &tip(Command::New), true);
+            tool(ui, Icon::Open, &tip(Command::Open), true);
+            tool(ui, Icon::Save, &tip(Command::Save), modified);
+            tool(ui, Icon::SaveAll, &tip(Command::SaveAll), any_modified);
+            tool(ui, Icon::Close, &tip(Command::Close), true);
+            tool(ui, Icon::CloseAll, &tip(Command::CloseAll), true);
             ui.separator();
             tool(ui, Icon::Cut, tr!("Cut (Ctrl+X)"), has_sel && editable);
             tool(ui, Icon::Copy, tr!("Copy (Ctrl+C)"), has_sel);
             tool(ui, Icon::Paste, tr!("Paste (Ctrl+V)"), editable);
             ui.separator();
-            tool(ui, Icon::Undo, tr!("Undo (Ctrl+Z)"), can_undo);
-            tool(ui, Icon::Redo, tr!("Redo (Ctrl+Y)"), can_redo);
+            tool(ui, Icon::Undo, &tip(Command::Undo), can_undo);
+            tool(ui, Icon::Redo, &tip(Command::Redo), can_redo);
             ui.separator();
-            tool(ui, Icon::Find, tr!("Find… (Ctrl+F)"), true);
-            tool(ui, Icon::Replace, tr!("Replace… (Ctrl+H)"), true);
+            tool(ui, Icon::Find, &tip(Command::Find), true);
+            tool(ui, Icon::Replace, &tip(Command::Replace), true);
             ui.separator();
-            tool(ui, Icon::ZoomIn, tr!("Zoom In (Ctrl++)"), true);
-            tool(ui, Icon::ZoomOut, tr!("Zoom Out (Ctrl+-)"), true);
+            tool(ui, Icon::ZoomIn, &tip(Command::ZoomIn), true);
+            tool(ui, Icon::ZoomOut, &tip(Command::ZoomOut), true);
         });
         if let Some(icon) = clicked {
             self.run_tool(ui, icon);

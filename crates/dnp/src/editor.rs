@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use crate::appearance::Shade;
 use crate::settings::{ColorItem, ColorOverrides};
+use crate::shortcuts::{Command, Shortcuts};
 use dnp_core::brackets::{Brace, brace_at};
 use dnp_core::folds::{FoldMap, Regions};
 use dnp_core::lines::{self, Comment, LineOp, Outcome};
@@ -101,12 +102,11 @@ pub struct EditorState {
     pub auto_complete: bool,
     /// The completion list shown under the cursor.
     popup: Option<Popup>,
+    /// The shortcuts in use (set by the app).
+    pub shortcuts: Shortcuts,
     /// Which view of a split window this is in (0 left, 1 right; set by the
     /// app). Each view's editor has its own keyboard focus.
     pub pane: u8,
-    /// Drop the next typed text: it belongs to an Alt shortcut just handled
-    /// (Alt+0 also sends "0" on X11).
-    swallow_text: bool,
     /// Wrap width used last frame (for macro playback), if wrapping.
     wrap_width: Option<f32>,
     /// Colours chosen in Preferences for the current theme (set by the app).
@@ -170,11 +170,11 @@ impl Default for EditorState {
             fold_cache: None,
             fold_rev_seen: 0,
             pending_fold: None,
+            shortcuts: Shortcuts::default(),
             pane: 0,
             words: Arc::default(),
             auto_complete: true,
             popup: None,
-            swallow_text: false,
             wrap_width: None,
             colors: ColorOverrides::new(),
             shade: Shade::default(),
@@ -959,10 +959,9 @@ pub fn show(
         line_command(doc, st, op);
         follow_cursor = true;
     }
-    st.swallow_text = false;
     let queued = std::mem::take(&mut st.queued);
     if focused || paste_due || !queued.is_empty() {
-        let events = ui.input(|i| i.events.clone());
+        let events = st.shortcuts.translate(ui.input(|i| i.events.clone()));
         let n_queued = queued.len();
         for (k, ev) in queued.into_iter().chain(events).enumerate() {
             let is_paste = matches!(ev, Event::Paste(_));
@@ -1745,12 +1744,9 @@ fn context_menu(
     };
     let has_sel = st.block.is_some() || !st.selection().is_empty();
     let editable = doc.is_editable();
-    let entry = |ui: &mut Ui, label: &str, shortcut: &str, enabled: bool| {
-        ui.add_enabled(
-            enabled,
-            egui::Button::new(label).shortcut_text(crate::i18n::keys(shortcut)),
-        )
-        .clicked()
+    let entry = |ui: &mut Ui, label: &str, shortcut: String, enabled: bool| {
+        ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut))
+            .clicked()
     };
     if let Some(link) = st.link.clone() {
         // The hint shows where it leads: the text may be wrapped or cut off.
@@ -1765,22 +1761,23 @@ fn context_menu(
         }
         ui.separator();
     }
+    let keys = crate::i18n::keys;
     let mut event = None;
-    if entry(ui, tr!("Undo"), "Ctrl+Z", editable) {
+    if entry(ui, tr!("Undo"), st.shortcuts.shown(Command::Undo), editable) {
         event = Some(key(Key::Z, Modifiers::COMMAND));
     }
-    if entry(ui, tr!("Redo"), "Ctrl+Y", editable) {
+    if entry(ui, tr!("Redo"), st.shortcuts.shown(Command::Redo), editable) {
         event = Some(key(Key::Y, Modifiers::COMMAND));
     }
     ui.separator();
-    if entry(ui, tr!("Cut"), "Ctrl+X", has_sel && editable) {
+    if entry(ui, tr!("Cut"), keys("Ctrl+X"), has_sel && editable) {
         event = Some(Event::Cut);
     }
-    if entry(ui, tr!("Copy"), "Ctrl+C", has_sel) {
+    if entry(ui, tr!("Copy"), keys("Ctrl+C"), has_sel) {
         event = Some(Event::Copy);
     }
     let mut clicked = false;
-    if entry(ui, tr!("Paste"), "Ctrl+V", editable) {
+    if entry(ui, tr!("Paste"), keys("Ctrl+V"), editable) {
         // The clipboard arrives as a Paste event on the next frame.
         ui.ctx()
             .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
@@ -1788,11 +1785,16 @@ fn context_menu(
         st.paste_requested = Some(ui.ctx().cumulative_pass_nr());
         clicked = true;
     }
-    if entry(ui, tr!("Delete"), "Del", has_sel && editable) {
+    if entry(ui, tr!("Delete"), keys("Del"), has_sel && editable) {
         event = Some(key(Key::Delete, Modifiers::NONE));
     }
     ui.separator();
-    if entry(ui, tr!("Select All"), "Ctrl+A", true) {
+    if entry(
+        ui,
+        tr!("Select All"),
+        st.shortcuts.shown(Command::SelectAll),
+        true,
+    ) {
         st.block = None;
         st.anchor = 0;
         st.cursor = doc.len();
@@ -1837,6 +1839,8 @@ pub fn play(ui: &Ui, doc: &mut Document, st: &mut EditorState, events: &[Event])
     m.wrap = st.wrap_width;
     doc.break_undo_group();
     for ev in events {
+        // Moving steps over folded blocks, as it does when typed.
+        m.set_folds(fold_map(doc, st));
         handle_event(ui, doc, st, &m, ev, st.rows);
         if st.notice.is_some() {
             return false;
@@ -1866,11 +1870,7 @@ fn handle_event(
         && let Some(op) = fold_key(*key, *modifiers)
     {
         fold_command(doc, st, op);
-        st.swallow_text = modifiers.alt;
         return true;
-    }
-    if matches!(ev, Event::Text(_)) && std::mem::take(&mut st.swallow_text) {
-        return false;
     }
     if let Event::Key {
         key,

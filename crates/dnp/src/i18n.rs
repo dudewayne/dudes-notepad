@@ -143,21 +143,26 @@ pub fn keys(english: &str) -> String {
         UiLang::De => english
             .replace("Ctrl", "Strg")
             .replace("Shift", "Umschalt")
+            .replace("Space", "Leertaste")
             .replace("Wheel Up", "Mausrad hoch")
             .replace("Wheel Down", "Mausrad runter"),
         UiLang::Fr => english
             .replace("Shift", "Maj")
+            .replace("Space", "Espace")
             .replace("Wheel Up", "molette haut")
             .replace("Wheel Down", "molette bas"),
         UiLang::Es => english
             .replace("Shift", "Mayús")
+            .replace("Space", "Espacio")
             .replace("Wheel Up", "rueda arriba")
             .replace("Wheel Down", "rueda abajo"),
         UiLang::It => english
             .replace("Shift", "Maiusc")
+            .replace("Space", "Spazio")
             .replace("Wheel Up", "rotellina su")
             .replace("Wheel Down", "rotellina giù"),
         UiLang::Pt => english
+            .replace("Space", "Espaço")
             .replace("Wheel Up", "roda para cima")
             .replace("Wheel Down", "roda para baixo"),
         UiLang::En => english.to_owned(),

@@ -93,7 +93,7 @@ impl DnpApp {
                 "Settings",
                 format!(
                     "word wrap {}, column mode {}, completion {}, keep unsaved {}, more windows {}, \
-                     reopen session {}, private window {}",
+                     reopen session {}, private window {}, changed shortcuts {}",
                     on(s.word_wrap),
                     on(s.column_mode),
                     on(s.auto_complete),
@@ -101,6 +101,7 @@ impl DnpApp {
                     on(s.allow_multiple_instances),
                     on(s.reopen_session),
                     on(self.private),
+                    s.shortcuts.changed(),
                 ),
             ),
             (

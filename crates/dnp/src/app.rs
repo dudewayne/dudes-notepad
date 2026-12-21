@@ -11,16 +11,18 @@ use std::time::{Duration, Instant};
 
 use dnp_core::lines::LineOp;
 use dnp_core::{Document, SaveOutcome, Source};
-use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText};
+use eframe::egui::{self, Color32, Key, Modifiers, RichText};
 
 use crate::editor::{self, EditorState, FoldOp};
 use crate::settings::{SessionFile, Settings, ThemeChoice, ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use crate::shortcuts::Command;
 use dnp_core::folds::IndentFolds;
 use dnp_syntax::{Lang, Syntax};
 
 mod about;
 mod disk;
 mod encoding;
+mod keys;
 mod macros;
 mod prefs;
 mod quick;
@@ -228,6 +230,7 @@ pub struct DnpApp {
     prefs_open: bool,
     /// The page Preferences shows (kept while dnp runs).
     prefs_page: prefs::Page,
+    keys_page: keys::KeysPage,
     /// Help → About is showing.
     about_open: bool,
     /// Help → Report a Bug is showing.
@@ -296,6 +299,7 @@ impl DnpApp {
             system_theme: crate::appearance::SystemTheme::watch(cc.egui_ctx.clone()),
             prefs_open: false,
             prefs_page: prefs::Page::default(),
+            keys_page: Default::default(),
             about_open: false,
             report: None,
             renderer: cc.wgpu_render_state.as_ref().map(|s| {
@@ -442,9 +446,11 @@ impl DnpApp {
                 tab.view.select(pos..pos);
                 tab.view.focus();
             }
-            None => self.notify(tr!(
-                "No bookmarks in this file (Ctrl+F2 or click next to a line number)"
-            )),
+            None => {
+                self.notify(tr!(
+                    "No bookmarks in this file (click next to a line number to set one)"
+                ));
+            }
         }
     }
 
@@ -1156,162 +1162,133 @@ impl DnpApp {
     }
 
     fn handle_shortcuts(&mut self, ui: &mut egui::Ui) {
-        let cmd = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
-        let cmd_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
-        let pressed = |s: KeyboardShortcut| ui.input_mut(|i| i.consume_shortcut(&s));
+        let pressed = ui.input_mut(|i| self.settings.shortcuts.take(&mut i.events));
+        for cmd in pressed {
+            self.run_command(ui, cmd);
+        }
+    }
 
-        if pressed(cmd_shift(Key::S)) {
-            self.save_as(self.active, false);
+    /// Runs a command from its shortcut or menu entry.
+    fn run_command(&mut self, ui: &egui::Ui, cmd: Command) {
+        match cmd {
+            Command::New => self.push_tab(Document::new_empty()),
+            Command::NewPrivate => self.open_private_window(),
+            Command::Open => self.open_dialog(),
+            Command::Save => self.save(self.active, false),
+            Command::SaveAs => self.save_as(self.active, false),
+            Command::SaveAll => self.save_all(),
+            Command::Print => self.print(),
+            Command::Close => self.request_close(self.active),
+            Command::CloseAll => self.close_all(),
+            Command::NextTab => self.step_tab(true),
+            Command::PreviousTab => self.step_tab(false),
+            Command::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+            Command::Undo => {
+                let tab = self.tab();
+                editor::undo(&mut tab.doc, &mut tab.view);
+            }
+            Command::Redo => {
+                let tab = self.tab();
+                editor::redo(&mut tab.doc, &mut tab.view);
+            }
+            Command::SelectAll => {
+                let tab = self.tab();
+                tab.view.block = None;
+                tab.view.anchor = 0;
+                tab.view.cursor = tab.doc.len();
+            }
+            Command::ColumnMode => self.settings.column_mode = !self.settings.column_mode,
+            Command::MoveLineUp => self.tab().view.queue_line_command(LineOp::MoveUp),
+            Command::MoveLineDown => self.tab().view.queue_line_command(LineOp::MoveDown),
+            Command::DeleteLine => self.tab().view.queue_line_command(LineOp::Delete),
+            Command::DuplicateLine | Command::ToggleComment | Command::Complete => {
+                if let Some(ev) = cmd.text_event() {
+                    self.tab().view.queue_event(ev);
+                }
+            }
+            Command::SortAscending => self.tab().view.queue_line_command(LineOp::SortAscending),
+            Command::SortDescending => self.tab().view.queue_line_command(LineOp::SortDescending),
+            Command::TrimTrailing => self.tab().view.queue_line_command(LineOp::TrimTrailing),
+            Command::Preferences => self.open_preferences(),
+            Command::Find => self.open_search(SearchPanel::Find),
+            Command::FindNext => self.search_action(Action::FindNext),
+            Command::FindPrevious => self.search_action(Action::FindPrev),
+            Command::Replace => self.open_search(SearchPanel::Replace),
+            Command::FindInFiles => self.open_search(SearchPanel::Files),
+            Command::QuickSearch => self.open_quick_search(),
+            Command::Mark => self.open_search(SearchPanel::Mark),
+            Command::ClearMarks => self.search_action(Action::ClearMarks),
+            Command::GoTo => self.search.open_goto(),
+            Command::ToggleBookmark => self.toggle_bookmark(),
+            Command::NextBookmark => self.jump_to_bookmark(true),
+            Command::PreviousBookmark => self.jump_to_bookmark(false),
+            Command::ClearBookmarks => self.tab().doc.clear_bookmarks(),
+            Command::WordWrap => self.settings.word_wrap = !self.settings.word_wrap,
+            Command::FoldAll => self.tab().view.queue_fold_command(FoldOp::FoldAll),
+            Command::UnfoldAll => self.tab().view.queue_fold_command(FoldOp::UnfoldAll),
+            Command::Fold => self.tab().view.queue_fold_command(FoldOp::Fold),
+            Command::Unfold => self.tab().view.queue_fold_command(FoldOp::Unfold),
+            Command::ZoomIn => self.settings.zoom_by(1),
+            Command::ZoomOut => self.settings.zoom_by(-1),
+            Command::ZoomReset => self.settings.zoom = ZOOM_DEFAULT,
+            Command::RecordMacro => self.toggle_recording(),
+            Command::PlayMacro => self.play_macro(ui, Some(1)),
+            Command::RunMacro => {
+                if self.macros.is_recording() {
+                    self.toggle_recording();
+                }
+                if self.macros.has_macro() {
+                    self.open_run_dialog();
+                } else {
+                    self.play_macro(ui, Some(1)); // Says that there is none.
+                }
+            }
         }
-        if pressed(cmd(Key::S)) {
-            self.save(self.active, false);
-        }
-        // Before Ctrl+N, which egui would match with Shift held too.
-        if pressed(cmd_shift(Key::N)) {
-            self.open_private_window();
-        }
-        if pressed(cmd(Key::N)) {
-            self.push_tab(Document::new_empty());
-        }
-        if pressed(cmd(Key::Comma)) {
-            self.open_preferences();
-        }
-        // With Alt, Ctrl+F folds (in the editor): egui would match it here.
-        let alt = ui.input(|i| i.modifiers.alt);
-        if !alt && pressed(cmd_shift(Key::F)) {
-            self.open_search(SearchPanel::Files);
-        }
-        if !alt && pressed(cmd(Key::F)) {
-            self.open_search(SearchPanel::Find);
-        }
-        if pressed(cmd(Key::H)) {
-            self.open_search(SearchPanel::Replace);
-        }
-        if pressed(cmd(Key::M)) {
-            self.open_search(SearchPanel::Mark);
-        }
-        if pressed(KeyboardShortcut::new(
-            Modifiers::COMMAND | Modifiers::ALT,
-            Key::I,
-        )) {
-            self.open_quick_search();
-            // Keep a stray "i" out of the file.
-            ui.input_mut(|i| {
-                i.events
-                    .retain(|e| !matches!(e, egui::Event::Text(t) if t.eq_ignore_ascii_case("i")))
-            });
-        }
-        if pressed(cmd(Key::G)) {
-            self.search.open_goto();
-        }
-        if pressed(KeyboardShortcut::new(Modifiers::SHIFT, Key::F3)) {
-            self.search_action(Action::FindPrev);
-        }
-        if pressed(KeyboardShortcut::new(Modifiers::NONE, Key::F3)) {
-            self.search_action(Action::FindNext);
-        }
-        if pressed(cmd_shift(Key::R)) {
-            self.toggle_recording();
-        }
-        if pressed(cmd_shift(Key::P)) {
-            self.play_macro(ui, Some(1));
-        }
-        if pressed(cmd(Key::P)) {
-            self.print();
-        }
-        if pressed(cmd(Key::O)) {
-            self.open_dialog();
-        }
-        if pressed(cmd(Key::W)) {
-            self.request_close(self.active);
-        }
-        if pressed(cmd(Key::Plus)) || pressed(cmd(Key::Equals)) {
-            self.settings.zoom_by(1);
-        }
-        if pressed(cmd(Key::Minus)) {
-            self.settings.zoom_by(-1);
-        }
-        if pressed(cmd(Key::Num0)) {
-            self.settings.zoom = ZOOM_DEFAULT;
-        }
-        if pressed(KeyboardShortcut::new(Modifiers::ALT, Key::Z)) {
-            self.settings.word_wrap = !self.settings.word_wrap;
-            // The key also arrives as typed text: keep it out of the file.
-            ui.input_mut(|i| {
-                i.events
-                    .retain(|e| !matches!(e, egui::Event::Text(t) if t.eq_ignore_ascii_case("z")))
-            });
-        }
-        if pressed(cmd(Key::F2)) {
-            self.toggle_bookmark();
-        }
-        if pressed(KeyboardShortcut::new(Modifiers::SHIFT, Key::F2)) {
-            self.jump_to_bookmark(false);
-        }
-        if pressed(KeyboardShortcut::new(Modifiers::NONE, Key::F2)) {
-            self.jump_to_bookmark(true);
-        }
-        // Ctrl+Tab goes through the tabs of the view with the focus.
+    }
+
+    /// Goes through the tabs of the view with the focus.
+    fn step_tab(&mut self, forward: bool) {
         let side = self.tabs[self.active].right;
         let ring: Vec<usize> = (0..self.tabs.len())
             .filter(|&i| self.tabs[i].right == side)
             .collect();
         let at = ring.iter().position(|&i| i == self.active).unwrap_or(0);
-        if pressed(cmd_shift(Key::Tab)) {
-            self.active = ring[(at + ring.len() - 1) % ring.len()];
-        }
-        if pressed(cmd(Key::Tab)) {
-            self.active = ring[(at + 1) % ring.len()];
-        }
+        let step = if forward { 1 } else { ring.len() - 1 };
+        self.active = ring[(at + step) % ring.len()];
     }
 
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        let item = |ui: &mut egui::Ui, label: &str, keys: &str| {
-            ui.add(egui::Button::new(label).shortcut_text(crate::i18n::keys(keys)))
-                .clicked()
+        let keys = self.settings.shortcuts.clone();
+        let mut run = None;
+        let mut other = None;
+        let entry = |cmd: Command, label: &str| {
+            egui::Button::new(label.to_owned()).shortcut_text(keys.shown(cmd))
+        };
+        // A checkbox shows no shortcut of its own.
+        let checkbox = |cmd: Command| match keys.shown(cmd) {
+            k if k.is_empty() => cmd.label().to_owned(),
+            k => format!("{}   {k}", cmd.label()),
+        };
+        let mut item = |ui: &mut egui::Ui, cmd: Command| {
+            if ui.add(entry(cmd, cmd.label())).clicked() {
+                run = Some(cmd);
+            }
         };
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button(tr!("File"), |ui| {
-                if item(ui, tr!("New"), "Ctrl+N") {
-                    self.push_tab(Document::new_empty());
-                }
-                if ui
-                    .add(
-                        egui::Button::new(tr!("New Private Window"))
-                            .shortcut_text(crate::i18n::keys("Ctrl+Shift+N")),
-                    )
-                    .on_hover_text(tr!(
-                        "Saves no recent files, session, backups or settings"
-                    ))
-                    .clicked()
-                {
-                    self.open_private_window();
-                }
-                if item(ui, tr!("Open…"), "Ctrl+O") {
-                    self.open_dialog();
-                }
+                item(ui, Command::New);
+                item(ui, Command::NewPrivate);
+                item(ui, Command::Open);
                 ui.menu_button(tr!("Recent Files"), |ui| self.recent_menu(ui));
                 ui.separator();
-                if item(ui, tr!("Save"), "Ctrl+S") {
-                    self.save(self.active, false);
-                }
-                if item(ui, tr!("Save As…"), "Ctrl+Shift+S") {
-                    self.save_as(self.active, false);
-                }
-                if ui.button(tr!("Save All")).clicked() {
-                    self.save_all();
-                }
+                item(ui, Command::Save);
+                item(ui, Command::SaveAs);
+                item(ui, Command::SaveAll);
                 ui.separator();
-                if item(ui, tr!("Print…"), "Ctrl+P") {
-                    self.print();
-                }
+                item(ui, Command::Print);
                 ui.separator();
-                if item(ui, tr!("Close"), "Ctrl+W") {
-                    self.request_close(self.active);
-                }
-                if ui.button(tr!("Close All")).clicked() {
-                    self.close_all();
-                }
+                item(ui, Command::Close);
+                item(ui, Command::CloseAll);
                 let mut keep = !self.settings.ask_to_save_on_exit;
                 if ui
                     .add_enabled(
@@ -1325,122 +1302,71 @@ impl DnpApp {
                 {
                     self.settings.ask_to_save_on_exit = !keep;
                 }
-                if ui.button(tr!("Exit")).clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
+                item(ui, Command::Exit);
             });
             ui.menu_button(tr!("Edit"), |ui| {
-                let tab = &mut self.tabs[self.active];
-                if item(ui, tr!("Undo"), "Ctrl+Z") {
-                    editor::undo(&mut tab.doc, &mut tab.view);
-                }
-                if item(ui, tr!("Redo"), "Ctrl+Y") {
-                    editor::redo(&mut tab.doc, &mut tab.view);
-                }
+                item(ui, Command::Undo);
+                item(ui, Command::Redo);
                 ui.separator();
-                if item(ui, tr!("Select All"), "Ctrl+A") {
-                    tab.view.block = None;
-                    tab.view.anchor = 0;
-                    tab.view.cursor = tab.doc.len();
-                }
-                ui.checkbox(&mut self.settings.column_mode, tr!("Column Selection Mode"))
+                item(ui, Command::SelectAll);
+                ui.checkbox(&mut self.settings.column_mode, checkbox(Command::ColumnMode))
                     .on_hover_text(tr!("Drag and Shift+arrows select columns (otherwise: Alt+drag, Alt+Shift+arrows)"));
                 ui.separator();
-                let comment = tab.view.comment;
-                let mut line = |ui: &mut egui::Ui, label: &str, keys: &str, op: LineOp| {
-                    if item(ui, label, keys) {
-                        tab.view.queue_line_command(op);
-                    }
-                };
-                line(ui, tr!("Move Line Up"), "Ctrl+Shift+↑", LineOp::MoveUp);
-                line(ui, tr!("Move Line Down"), "Ctrl+Shift+↓", LineOp::MoveDown);
-                line(ui, tr!("Delete Line"), "Ctrl+Shift+L", LineOp::Delete);
-                match comment {
-                    Some(c) => line(ui, tr!("Toggle Comment"), "Ctrl+Q", LineOp::ToggleComment(c)),
-                    None => {
-                        ui.add_enabled(
-                            false,
-                            egui::Button::new(tr!("Toggle Comment")).shortcut_text(crate::i18n::keys("Ctrl+Q")),
-                        )
+                item(ui, Command::MoveLineUp);
+                item(ui, Command::MoveLineDown);
+                item(ui, Command::DuplicateLine);
+                item(ui, Command::DeleteLine);
+                if self.tabs[self.active].view.comment.is_some() {
+                    item(ui, Command::ToggleComment);
+                } else {
+                    let cmd = Command::ToggleComment;
+                    ui.add_enabled(false, entry(cmd, cmd.label()))
                         .on_disabled_hover_text(tr!("This language has no comment syntax"));
-                    }
                 }
-                line(ui, tr!("Sort Lines Ascending"), "", LineOp::SortAscending);
-                line(ui, tr!("Sort Lines Descending"), "", LineOp::SortDescending);
-                line(ui, tr!("Trim Trailing Spaces"), "", LineOp::TrimTrailing);
+                item(ui, Command::SortAscending);
+                item(ui, Command::SortDescending);
+                item(ui, Command::TrimTrailing);
                 ui.separator();
                 ui.label(RichText::new(tr!("Cut / Copy / Paste: Ctrl+X / C / V")).weak());
-                ui.label(RichText::new(tr!("Duplicate line: Ctrl+D")).weak());
                 ui.label(RichText::new(tr!("Column selection: Alt+drag, Alt+Shift+arrows")).weak());
                 ui.separator();
-                if item(ui, tr!("Preferences…"), "Ctrl+,") {
-                    self.open_preferences();
-                }
+                item(ui, Command::Preferences);
             });
             ui.menu_button(tr!("Search"), |ui| {
-                if item(ui, tr!("Find…"), "Ctrl+F") {
-                    self.open_search(SearchPanel::Find);
-                }
-                if item(ui, tr!("Find Next"), "F3") {
-                    self.search_action(Action::FindNext);
-                }
-                if item(ui, tr!("Find Previous"), "Shift+F3") {
-                    self.search_action(Action::FindPrev);
-                }
-                if item(ui, tr!("Replace…"), "Ctrl+H") {
-                    self.open_search(SearchPanel::Replace);
-                }
-                if item(ui, tr!("Find in Files…"), "Ctrl+Shift+F") {
-                    self.open_search(SearchPanel::Files);
-                }
-                if item(ui, tr!("Quick Search"), "Ctrl+Alt+I") {
-                    self.open_quick_search();
-                }
+                item(ui, Command::Find);
+                item(ui, Command::FindNext);
+                item(ui, Command::FindPrevious);
+                item(ui, Command::Replace);
+                item(ui, Command::FindInFiles);
+                item(ui, Command::QuickSearch);
                 ui.separator();
-                if item(ui, tr!("Mark…"), "Ctrl+M") {
-                    self.open_search(SearchPanel::Mark);
-                }
-                if item(ui, tr!("Clear All Marks"), "") {
-                    self.search_action(Action::ClearMarks);
-                }
+                item(ui, Command::Mark);
+                item(ui, Command::ClearMarks);
                 ui.separator();
-                if item(ui, tr!("Go To…"), "Ctrl+G") {
-                    self.search.open_goto();
-                }
+                item(ui, Command::GoTo);
                 ui.separator();
                 ui.menu_button(tr!("Bookmarks"), |ui| {
-                    if item(ui, tr!("Toggle Bookmark"), "Ctrl+F2") {
-                        self.toggle_bookmark();
-                    }
-                    if item(ui, tr!("Next Bookmark"), "F2") {
-                        self.jump_to_bookmark(true);
-                    }
-                    if item(ui, tr!("Previous Bookmark"), "Shift+F2") {
-                        self.jump_to_bookmark(false);
-                    }
-                    if ui.button(tr!("Clear All Bookmarks")).clicked() {
-                        self.tab().doc.clear_bookmarks();
-                    }
+                    item(ui, Command::ToggleBookmark);
+                    item(ui, Command::NextBookmark);
+                    item(ui, Command::PreviousBookmark);
+                    item(ui, Command::ClearBookmarks);
                     ui.label(RichText::new(tr!("Or click next to a line number")).weak());
                 });
             });
             ui.menu_button(tr!("View"), |ui| {
                 ui.checkbox(&mut self.settings.show_toolbar, tr!("Toolbar"));
                 ui.checkbox(&mut self.settings.show_quick_search, tr!("Quick Search Bar"))
-                    .on_hover_text(tr!("A bar under the text that finds as you type (Ctrl+Alt+I)"));
-                ui.checkbox(&mut self.settings.word_wrap, tr!("Word Wrap   Alt+Z"))
+                    .on_hover_text(keys.hint(
+                        tr!("A bar under the text that finds as you type"),
+                        Command::QuickSearch,
+                    ));
+                ui.checkbox(&mut self.settings.word_wrap, checkbox(Command::WordWrap))
                     .on_hover_text(tr!("Wrap long lines at the window edge"));
                 ui.menu_button(tr!("Folding"), |ui| {
-                    let view = &mut self.tabs[self.active].view;
-                    let mut fold = |ui: &mut egui::Ui, label: &str, keys: &str, op| {
-                        if item(ui, label, keys) {
-                            view.queue_fold_command(op);
-                        }
-                    };
-                    fold(ui, tr!("Fold All"), "Alt+0", FoldOp::FoldAll);
-                    fold(ui, tr!("Unfold All"), "Alt+Shift+0", FoldOp::UnfoldAll);
-                    fold(ui, tr!("Fold Current Block"), "Ctrl+Alt+F", FoldOp::Fold);
-                    fold(ui, tr!("Unfold Current Block"), "Ctrl+Alt+Shift+F", FoldOp::Unfold);
+                    item(ui, Command::FoldAll);
+                    item(ui, Command::UnfoldAll);
+                    item(ui, Command::Fold);
+                    item(ui, Command::Unfold);
                 });
                 ui.menu_button(tr!("Show Symbol"), |ui| {
                     let s = &mut self.settings;
@@ -1455,15 +1381,23 @@ impl DnpApp {
                     }
                 });
                 ui.separator();
-                if item(ui, tr!("Zoom In"), "Ctrl++ / Ctrl+Wheel Up") {
-                    self.settings.zoom_by(1);
+                for (cmd, wheel) in [
+                    (Command::ZoomIn, "Ctrl+Wheel Up"),
+                    (Command::ZoomOut, "Ctrl+Wheel Down"),
+                ] {
+                    let mut k = keys.shown(cmd);
+                    if !k.is_empty() {
+                        k += " / ";
+                    }
+                    k += &crate::i18n::keys(wheel);
+                    if ui
+                        .add(egui::Button::new(cmd.label()).shortcut_text(k))
+                        .clicked()
+                    {
+                        other = Some(cmd);
+                    }
                 }
-                if item(ui, tr!("Zoom Out"), "Ctrl+- / Ctrl+Wheel Down") {
-                    self.settings.zoom_by(-1);
-                }
-                if item(ui, tr!("Restore Default Zoom"), "Ctrl+0") {
-                    self.settings.zoom = ZOOM_DEFAULT;
-                }
+                item(ui, Command::ZoomReset);
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.label(tr!("Zoom:"));
@@ -1494,19 +1428,14 @@ impl DnpApp {
                 } else {
                     tr!("Start Recording")
                 };
-                if item(ui, label, "Ctrl+Shift+R") {
-                    self.toggle_recording();
+                if ui.add(entry(Command::RecordMacro, label)).clicked() {
+                    other = Some(Command::RecordMacro);
                 }
                 let can_play = self.macros.has_macro() || self.macros.is_recording();
-                if ui.add_enabled(can_play, egui::Button::new(tr!("Playback")).shortcut_text(crate::i18n::keys("Ctrl+Shift+P"))).clicked() {
-                    self.play_macro(ui, Some(1));
-                }
-                if ui.add_enabled(can_play, egui::Button::new(tr!("Run a Macro Multiple Times…"))).clicked() {
-                    if self.macros.is_recording() {
-                        self.toggle_recording();
-                    }
-                    self.open_run_dialog();
-                }
+                ui.add_enabled_ui(can_play, |ui| {
+                    item(ui, Command::PlayMacro);
+                    item(ui, Command::RunMacro);
+                });
             });
             ui.menu_button(tr!("Encoding"), |ui| self.encoding_menu(ui));
             ui.menu_button(tr!("Language"), |ui| {
@@ -1545,6 +1474,9 @@ impl DnpApp {
                 }
             });
         });
+        if let Some(cmd) = run.or(other) {
+            self.run_command(ui, cmd);
+        }
     }
 
     fn open_private_window(&mut self) {
@@ -1823,6 +1755,9 @@ impl DnpApp {
         if tab.view.colors != *colors {
             tab.view.colors = colors.clone();
         }
+        if tab.view.shortcuts != settings.shortcuts {
+            tab.view.shortcuts = settings.shortcuts.clone();
+        }
         tab.view.zoom = f32::from(settings.zoom) / 100.0;
         tab.refresh_syntax();
         if let Some(syntax) = &mut tab.syntax {
@@ -1884,7 +1819,11 @@ impl DnpApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.macros.is_recording() {
                     ui.label(RichText::new(tr!("● REC")).color(error_color(ui.visuals())))
-                        .on_hover_text(tr!("Recording a macro (Ctrl+Shift+R to stop)"));
+                        .on_hover_text(
+                            self.settings
+                                .shortcuts
+                                .hint(tr!("Recording a macro"), Command::RecordMacro),
+                        );
                     ui.separator();
                 }
                 if self.private {
@@ -1904,7 +1843,11 @@ impl DnpApp {
                             egui::Label::new(tr!("Zoom {percent}%", percent = self.settings.zoom))
                                 .sense(egui::Sense::click()),
                         )
-                        .on_hover_text(tr!("Click or press Ctrl+0 for 100%"));
+                        .on_hover_text(
+                            self.settings
+                                .shortcuts
+                                .hint(tr!("Click for 100%"), Command::ZoomReset),
+                        );
                     if r.clicked() {
                         zoom_reset = true;
                     }
@@ -2072,6 +2015,7 @@ impl eframe::App for DnpApp {
         self.settle_views();
         self.handle_exit(ui);
         self.step_bulk_actions();
+        self.capture_shortcut(ui);
         self.esc_closes_window(ui);
         if self.prompt.is_none() {
             self.handle_shortcuts(ui);
