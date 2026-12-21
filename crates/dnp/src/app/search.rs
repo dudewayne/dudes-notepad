@@ -212,6 +212,18 @@ impl SearchUi {
     }
 }
 
+/// Selects everything in a text field and gives it the focus, so typing
+/// replaces the last term.
+pub(super) fn select_all_text(ctx: &egui::Context, mut out: egui::text_edit::TextEditOutput) {
+    out.state
+        .cursor
+        .set_char_range(Some(egui::text_selection::CCursorRange::select_all(
+            &out.galley,
+        )));
+    out.state.store(ctx, out.response.id);
+    out.response.request_focus();
+}
+
 impl DnpApp {
     fn search_status(&mut self, msg: impl Into<String>, error: bool) {
         let msg = msg.into();
@@ -663,20 +675,16 @@ impl DnpApp {
                     .spacing([8.0, 6.0])
                     .show(ui, |ui| {
                         ui.label(tr!("Find what:"));
-                        let mut out = TextEdit::singleline(&mut s.query.text)
+                        let out = TextEdit::singleline(&mut s.query.text)
                             .desired_width(340.0)
                             .show(ui);
-                        let r = out.response;
-                        if std::mem::take(&mut s.focus_query) {
-                            // All of it selected, so typing replaces the last term.
-                            out.state.cursor.set_char_range(Some(
-                                egui::text_selection::CCursorRange::select_all(&out.galley),
-                            ));
-                            out.state.store(ui.ctx(), r.id);
-                            r.request_focus();
-                        }
-                        if enter(&r) {
+                        let entered = enter(&out.response);
+                        if entered {
                             action = Some(default_action);
+                        }
+                        // On opening and after each search.
+                        if std::mem::take(&mut s.focus_query) || entered {
+                            select_all_text(ui.ctx(), out);
                         }
                         ui.end_row();
                         if s.panel == SearchPanel::Replace {

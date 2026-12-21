@@ -10,6 +10,12 @@ All notable changes to dnp are listed here. The format follows
 
 - Right-clicking a web address in the text offers Open Link and Copy Link.
 
+### Changed
+
+- Enter in "Find what" and in the quick search bar selects the search text,
+  so another term can be typed right away. Enter again still goes to the
+  next match.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

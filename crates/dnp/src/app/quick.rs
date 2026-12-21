@@ -190,19 +190,21 @@ impl DnpApp {
                 if q.not_found || q.error.is_some() {
                     field = field.text_color(super::error_color(ui.visuals()));
                 }
-                let r = ui.add(field);
+                let out = field.show(ui);
+                let r = out.response.clone();
                 if std::mem::take(&mut q.focus) {
                     r.request_focus();
                 }
                 // Enter: next match; Shift+Enter: previous. The field keeps
-                // the keyboard, as Enter would otherwise take it away.
+                // the keyboard, as Enter would otherwise take it away, and
+                // its text is selected: typing starts another search.
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     step = Some(if ui.input(|i| i.modifiers.shift) {
                         Step::Prev
                     } else {
                         Step::Next
                     });
-                    r.request_focus();
+                    super::search::select_all_text(ui.ctx(), out);
                 }
                 // Esc: back to the text; the bar stays. (egui's field gives
                 // up focus on Esc itself, before this check.)

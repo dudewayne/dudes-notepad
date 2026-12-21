@@ -293,7 +293,8 @@ Mouse:
 
 - Ctrl+F, Ctrl+H, Ctrl+M and Ctrl+Shift+F put the selected text (one
   line) into "Find what", or keep the last term, and select it, so
-  typing replaces it.
+  typing replaces it. Enter searches and selects it again: press Enter
+  for the next match, or type another term.
 - Three modes:
   - **Normal**: the text as typed.
   - **Extended**: also `\n \r \t \0 \\ \xHH`.
