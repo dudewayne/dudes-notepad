@@ -6,6 +6,8 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-21
+
 ### Added
 
 - Edit → Preferences → Shortcuts: change, remove or reset the keyboard
@@ -355,7 +357,8 @@ First release.
 - Runs natively on X11 and Wayland, including files dropped onto the window.
 - `.deb`, `.rpm` and Arch packages for each release.
 
-[Unreleased]: https://github.com/dudewayne/dudes-notepad/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/dudewayne/dudes-notepad/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/dudewayne/dudes-notepad/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/dudewayne/dudes-notepad/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dudewayne/dudes-notepad/compare/v0.7.5...v0.8.0
 [0.7.5]: https://github.com/dudewayne/dudes-notepad/compare/v0.7.4...v0.7.5
