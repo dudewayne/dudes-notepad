@@ -34,6 +34,8 @@ pub struct Args {
     pub read_stdin: bool,
     pub new_instance: bool,
     pub no_session: bool,
+    /// A window of its own that saves nothing about what is done in it.
+    pub private: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -91,6 +93,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             "-V" | "--version" => return Ok(Command::Version),
             "--new-instance" | "-multiInst" => a.new_instance = true,
             "--no-session" | "-nosession" => a.no_session = true,
+            "--private" => a.private = true,
             "-n" | "--line" => a.open.line = Some(number("--line", value(key, glued)?)?),
             "-c" | "--column" => a.open.column = Some(number("--column", value(key, glued)?)?),
             "-l" | "--lang" => {
@@ -141,6 +144,8 @@ Options:
       --new-instance  Open a separate window, not the running one
       --no-session    Start without the last session and leave it as it
                       is; unsaved changes are asked about on exit
+      --private       Open a private window: no recent files, session,
+                      backups or settings are saved
   -h, --help          Show this help
   -V, --version       Show the version
   --                  Treat everything after this as file names
@@ -184,7 +189,8 @@ mod tests {
         assert!(a.new_instance && a.no_session);
         let a = run(&["--line", "5", "--lang", "rs", "--new-instance"]).unwrap();
         assert_eq!(a.open.line, Some(5));
-        assert!(a.new_instance && !a.no_session);
+        assert!(a.new_instance && !a.no_session && !a.private);
+        assert!(run(&["--private", "x"]).unwrap().private);
     }
 
     #[test]

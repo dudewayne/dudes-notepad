@@ -191,6 +191,8 @@ pub struct DnpApp {
     /// `dnp --no-session`: the last session is neither reopened nor
     /// replaced, and unsaved text is not kept (exit asks instead).
     no_session: bool,
+    /// A private window: nothing about it is written to dnp's data folder.
+    private: bool,
     /// The look applied (see `apply_theme`).
     shade: crate::appearance::Shade,
     /// The tab bars' scroll positions as last shown (left, right view).
@@ -243,12 +245,16 @@ impl DnpApp {
         cc: &eframe::CreationContext<'_>,
         open: crate::cli::OpenRequest,
         no_session: bool,
+        private: bool,
         socket: Option<PathBuf>,
     ) -> Self {
-        let settings: Settings = cc
+        let mut settings: Settings = cc
             .storage
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
+        if private {
+            settings.make_private();
+        }
         crate::i18n::set(
             crate::i18n::UiLang::from_code(&settings.ui_language)
                 .unwrap_or_else(crate::i18n::UiLang::of_system),
@@ -267,6 +273,7 @@ impl DnpApp {
             find_layer: None,
             prefs_layer: None,
             no_session,
+            private,
             // Not a real shade yet: `apply_theme` sets the visuals first time.
             shade: crate::appearance::Shade::Light,
             tab_scroll: Default::default(),
@@ -284,7 +291,7 @@ impl DnpApp {
             macros: macros::Macros::default(),
             wayland_drops: wayland_drops(cc),
             last_disk_check: std::time::Instant::now(),
-            backups: Self::open_backups(),
+            backups: if private { None } else { Self::open_backups() },
             last_backup: Instant::now(),
             system_theme: crate::appearance::SystemTheme::watch(cc.egui_ctx.clone()),
             prefs_open: false,
@@ -318,12 +325,13 @@ impl DnpApp {
             std::mem::take(&mut app.settings.session)
         };
         let mut session_active = None;
+        let reopen = app.settings.reopen_session;
         for (i, f) in session.iter().enumerate() {
             // A tab with unsaved text comes back from its backup.
             let restored = f.backup.as_deref().is_some_and(|b| app.restore_backup(b))
                 // Older versions could save a relative path: it would name
                 // another file when dnp starts in another folder.
-                || (f.path.is_absolute() && f.path.is_file() && app.open(f.path.clone()) && {
+                || (reopen && f.path.is_absolute() && f.path.is_file() && app.open(f.path.clone()) && {
                     app.tab().view.restore(f.cursor, f.top_line);
                     true
                 });
@@ -341,7 +349,7 @@ impl DnpApp {
             app.restore_orphans();
         }
         // Told once; Report a Bug still offers the error until it is sent.
-        if let Some(crash) = crate::crash::last().filter(|c| !c.seen) {
+        if let Some(crash) = crate::crash::last().filter(|c| !c.seen && !private) {
             app.notify(tr!(
                 "dnp stopped because of an error last time. Help → Report a Bug can send it to the developer."
             ));
@@ -1080,7 +1088,9 @@ impl DnpApp {
         if self.no_session {
             return;
         }
-        let in_session = |t: &&Tab| !t.away && (t.doc.path().is_some() || t.backup.is_some());
+        let reopen = self.settings.reopen_session;
+        let in_session =
+            |t: &&Tab| !t.away && (t.backup.is_some() || (reopen && t.doc.path().is_some()));
         self.settings.session = self
             .tabs
             .iter()
@@ -1155,6 +1165,10 @@ impl DnpApp {
         }
         if pressed(cmd(Key::S)) {
             self.save(self.active, false);
+        }
+        // Before Ctrl+N, which egui would match with Shift held too.
+        if pressed(cmd_shift(Key::N)) {
+            self.open_private_window();
         }
         if pressed(cmd(Key::N)) {
             self.push_tab(Document::new_empty());
@@ -1261,6 +1275,18 @@ impl DnpApp {
                 if item(ui, tr!("New"), "Ctrl+N") {
                     self.push_tab(Document::new_empty());
                 }
+                if ui
+                    .add(
+                        egui::Button::new(tr!("New Private Window"))
+                            .shortcut_text(crate::i18n::keys("Ctrl+Shift+N")),
+                    )
+                    .on_hover_text(tr!(
+                        "Saves no recent files, session, backups or settings"
+                    ))
+                    .clicked()
+                {
+                    self.open_private_window();
+                }
                 if item(ui, tr!("Open…"), "Ctrl+O") {
                     self.open_dialog();
                 }
@@ -1288,7 +1314,10 @@ impl DnpApp {
                 }
                 let mut keep = !self.settings.ask_to_save_on_exit;
                 if ui
-                    .checkbox(&mut keep, tr!("Keep Unsaved Changes on Exit"))
+                    .add_enabled(
+                        !self.private,
+                        egui::Checkbox::new(&mut keep, tr!("Keep Unsaved Changes on Exit")),
+                    )
                     .on_hover_text(
                         tr!("Exit without asking to save: unsaved tabs come back unsaved on the next start"),
                     )
@@ -1518,9 +1547,20 @@ impl DnpApp {
         });
     }
 
+    fn open_private_window(&mut self) {
+        if let Err(e) = crate::desktop::open_private_window() {
+            self.notify(tr!("Cannot open a private window: {error}", error = e));
+        }
+    }
+
     fn recent_menu(&mut self, ui: &mut egui::Ui) {
         if self.settings.recent.is_empty() {
-            ui.label(RichText::new(tr!("No recent files")).weak());
+            let text = if self.settings.remember_recent {
+                tr!("No recent files")
+            } else {
+                tr!("Recent files are not remembered")
+            };
+            ui.label(RichText::new(text).weak());
             return;
         }
         let mut chosen = None;
@@ -1847,6 +1887,11 @@ impl DnpApp {
                         .on_hover_text(tr!("Recording a macro (Ctrl+Shift+R to stop)"));
                     ui.separator();
                 }
+                if self.private {
+                    ui.label(RichText::new(tr!("Private")).strong())
+                        .on_hover_text(tr!("Saves no recent files, session, backups or settings"));
+                    ui.separator();
+                }
                 ui.label(if doc.is_editable() {
                     tr!("INS")
                 } else {
@@ -2035,7 +2080,10 @@ impl eframe::App for DnpApp {
 
         let tab = &self.tabs[self.active];
         let star = if tab.doc.is_modified() { "*" } else { "" };
-        let title = format!("{star}{} - {}", tab.doc.display_name(), crate::APP_TITLE);
+        let mut title = format!("{star}{} - {}", tab.doc.display_name(), crate::APP_TITLE);
+        if self.private {
+            title = format!("{title} ({})", tr!("Private"));
+        }
         if title != self.title {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -2156,7 +2204,14 @@ impl eframe::App for DnpApp {
         }
     }
 
+    fn persist_egui_memory(&self) -> bool {
+        !self.private
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if self.private {
+            return;
+        }
         // While exiting, the session was recorded before tabs began closing.
         if !self.exiting && !self.allow_close {
             self.record_session();

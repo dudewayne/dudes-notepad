@@ -32,6 +32,7 @@ Bookmark marks in the margin	Lesezeichen am Rand
 Bookmarks	Lesezeichen
 Can't find "{text}"	„{text}“ nicht gefunden
 Cancel	Abbrechen
+Cannot open a private window: {error}	Privates Fenster kann nicht geöffnet werden: {error}
 Cannot print: no print dialog ({why}), and {error}	Drucken nicht möglich: kein Druckdialog ({why}), und {error}
 Changelog	Änderungsprotokoll
 Choose folder	Ordner wählen
@@ -152,6 +153,7 @@ Move Line Up	Zeile nach oben verschieben
 Move to Other View	In andere Ansicht verschieben
 New	Neu
 New (Ctrl+N)	Neu (Strg+N)
+New Private Window	Neues privates Fenster
 Next Bookmark	Nächstes Lesezeichen
 Next match (Enter)	Nächster Treffer (Enter)
 No bookmarks in this file (Ctrl+F2 or click next to a line number)	Keine Lesezeichen in dieser Datei (Strg+F2 oder neben eine Zeilennummer klicken)
@@ -186,6 +188,8 @@ Printing cancelled	Drucken abgebrochen
 Printing failed	Drucken fehlgeschlagen
 Printing failed: {error}	Drucken fehlgeschlagen: {error}
 Print…	Drucken…
+Privacy	Datenschutz
+Private	Privat
 Quick Search	Schnellsuche
 Quick Search Bar	Schnellsuchleiste
 Read Me	Liesmich
@@ -193,6 +197,7 @@ Read-only	Schreibgeschützt
 Read-only until line indexing finishes	Schreibgeschützt, bis die Zeilen indiziert sind
 Read-only: editing {encoding} files is not supported yet	Schreibgeschützt: Bearbeiten von {encoding}-Dateien wird noch nicht unterstützt
 Recent Files	Zuletzt geöffnet
+Recent files are not remembered	Zuletzt geöffnete Dateien werden nicht gemerkt
 Recording a macro (Ctrl+Shift+R to stop)	Makro wird aufgezeichnet (Strg+Umschalt+R zum Beenden)
 Redo	Wiederholen
 Redo (Ctrl+Y)	Wiederholen (Strg+Y)
@@ -202,6 +207,8 @@ Reload files changed on disk without asking	Auf dem Datenträger geänderte Date
 Reload silently when there are no unsaved changes; follows the end of the file if the cursor is there	Ohne Nachfrage neu laden, wenn keine ungespeicherten Änderungen da sind; folgt dem Dateiende, wenn der Cursor dort steht
 Reloaded {name}	{name} neu geladen
 Reloading discards your unsaved changes.	Neu laden verwirft Ihre ungespeicherten Änderungen.
+Remember recently opened files	Zuletzt geöffnete Dateien merken
+Reopen the last session's files on start	Dateien der letzten Sitzung beim Start wieder öffnen
 Reopen with Encoding	Mit Kodierung neu öffnen
 Replace	Ersetzen
 Replace All	Alle ersetzen
@@ -230,6 +237,7 @@ Save As…	Speichern unter…
 Save changes to "{name}"?	Änderungen an „{name}“ speichern?
 Save or undo your changes first	Speichern oder machen Sie Ihre Änderungen zuerst rückgängig
 Saved {name}	{name} gespeichert
+Saves no recent files, session, backups or settings	Speichert keine zuletzt geöffneten Dateien, Sitzung, Sicherungen oder Einstellungen
 Saving as {encoding}	Speichern als {encoding}
 Saving converts the file to {encoding}	Speichern wandelt die Datei in {encoding} um
 Saving writes it again	Speichern schreibt sie erneut
@@ -282,6 +290,7 @@ The text stays as it is; the next save writes it in this encoding	Der Text bleib
 Theme	Design
 Theme:	Design:
 This document is read-only	Dieses Dokument ist schreibgeschützt
+This is a private window: it saves no recent files, session, backups or settings. Changes made in Preferences last until it closes.	Dies ist ein privates Fenster: Es speichert keine zuletzt geöffneten Dateien, Sitzung, Sicherungen oder Einstellungen. Änderungen an den Einstellungen gelten, bis es geschlossen wird.
 This language has no comment syntax	Diese Sprache hat keine Kommentarsyntax
 Toggle Bookmark	Lesezeichen umschalten
 Toggle Comment	Kommentar umschalten
@@ -289,6 +298,7 @@ Too large to print (over {size})	Zu groß zum Drucken (über {size})
 Too much text for a line command (limit {n} MiB)	Zu viel Text für einen Zeilenbefehl (Grenze {n} MiB)
 Toolbar	Werkzeugleiste
 Trim Trailing Spaces	Leerzeichen am Zeilenende entfernen
+Turning this off also clears the list	Beim Ausschalten wird die Liste auch geleert
 Type to search	Tippen zum Suchen
 Undo	Rückgängig
 Undo (Ctrl+Z)	Rückgängig (Strg+Z)
@@ -296,6 +306,7 @@ Unfold All	Alles ausklappen
 Unfold Current Block	Aktuellen Block ausklappen
 Unmatched bracket	Klammer ohne Gegenstück
 Unsaved changes	Ungespeicherte Änderungen
+Unsaved text still comes back, as long as keeping unsaved changes on exit (Files page) is on.	Ungespeicherter Text kommt trotzdem zurück, solange das Behalten ungespeicherter Änderungen beim Beenden (Seite Dateien) eingeschaltet ist.
 Version {version}	Version {version}
 View	Ansicht
 Wait until the file has loaded to print it	Warten Sie mit dem Drucken, bis die Datei geladen ist

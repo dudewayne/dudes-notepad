@@ -101,6 +101,7 @@ the files open as tabs in that window, which comes to the front.
 | `-` | Read standard input into a new tab |
 | `--new-instance` | Open a separate window, not the running one |
 | `--no-session` | Start without the last session and leave it as it is; unsaved changes are asked about on exit |
+| `--private` | Open a private window that saves nothing about what you do in it (see [Privacy](#privacy)) |
 | `-h`, `--help` | Show the options and the language names |
 | `-V`, `--version` | Show the version |
 | `--` | End the options, for file names that start with `-` |
@@ -155,6 +156,7 @@ does not stop dnp and is not noted.
 | Keys | Action |
 |---|---|
 | Ctrl+N / Ctrl+O / Ctrl+W | New / open / close tab |
+| Ctrl+Shift+N | New private window |
 | Ctrl+S / Ctrl+Shift+S | Save / save as |
 | Ctrl+P | Print |
 | Ctrl+, | Preferences |
@@ -377,6 +379,23 @@ Mouse:
   window. On Wayland dnp listens for drops itself, since winit 0.30 does
   not report them there.
 
+## Privacy
+
+- **Recent files:** Edit → Preferences → Privacy can turn the list off,
+  which also clears it.
+- **Last session:** the same page can stop dnp from remembering and
+  reopening the files you had open. Unsaved text still comes back, unless
+  "Keep unsaved changes on exit" is off too.
+- **Private window** (File → New Private Window, Ctrl+Shift+N, or
+  `dnp --private`): writes nothing to dnp's data folder, so no recent
+  files, session, backups, macros, settings or crash note. It uses your
+  settings as they are; changes made in it last until it closes. It never
+  shares files with your other dnp windows. As there are no backups,
+  closing it asks about unsaved text, and a crash loses that text.
+
+A private window hides nothing outside dnp: files you save are ordinary
+files, and the desktop may keep its own list of files picked in its dialogs.
+
 ## Settings and files
 
 Edit → Preferences (Ctrl+,) gathers every setting in one window, a page
@@ -387,6 +406,7 @@ at a time:
 | General | interface language, theme, text zoom, toolbar, quick search bar, more than one window |
 | Editing | word wrap, column selection mode, smart highlighting, word completion, spaces and tabs, line endings |
 | Files | keeping unsaved changes on exit, reloading files changed on disk |
+| Privacy | remembering recently opened files, reopening the last session's files |
 | Colors | the editor's colours, for each theme |
 
 Changes apply at once.
@@ -395,7 +415,7 @@ dnp keeps its data in `~/.local/share/dnp/`, a folder only you can open:
 
 | Path | Holds |
 |---|---|
-| `app.ron` | Settings, open files with cursor, scroll and bookmarks, recent files, window size, last macro |
+| `app.ron` | Settings, open files with cursor, scroll and bookmarks, recent files (unless turned off), languages picked by hand for files, window size, last macro |
 | `backup/` | Unsaved text of open tabs, readable only by you |
 | `crash.txt` | The error that stopped dnp, until it is reported |
 

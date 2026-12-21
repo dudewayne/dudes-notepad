@@ -48,16 +48,20 @@ fn main() -> anyhow::Result<()> {
 
     // A running dnp on this display opens the files instead, unless its
     // settings allow more than one window (then it declines).
-    let socket = instance::socket_path();
+    // A private window neither hands its files over nor takes any.
+    let private = args.private;
+    let socket = instance::socket_path().filter(|_| !private);
     if !args.new_instance
         && let Some(socket) = &socket
         && instance::hand_over(socket, &open)
     {
         return Ok(());
     }
-    let no_session = args.no_session;
+    let no_session = args.no_session || private;
     private_data_dir();
-    crash::install();
+    if !private {
+        crash::install();
+    }
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
@@ -68,13 +72,20 @@ fn main() -> anyhow::Result<()> {
                 eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/dnp.png"))
                     .expect("built-in icon is a valid PNG"),
             ),
+        // Together with `DnpApp::save` and `persist_egui_memory`: with
+        // nothing to store, eframe does not write app.ron at all.
+        persist_window: !private,
         ..Default::default()
     };
 
     eframe::run_native(
         "dnp",
         options,
-        Box::new(move |cc| Ok(Box::new(app::DnpApp::new(cc, open, no_session, socket)))),
+        Box::new(move |cc| {
+            Ok(Box::new(app::DnpApp::new(
+                cc, open, no_session, private, socket,
+            )))
+        }),
     )
     .map_err(|e| anyhow::anyhow!("failed to start dnp: {e}"))
 }

@@ -32,6 +32,7 @@ Bookmark marks in the margin	Signets dans la marge
 Bookmarks	Signets
 Can't find "{text}"	Impossible de trouver « {text} »
 Cancel	Annuler
+Cannot open a private window: {error}	Impossible d'ouvrir une fenêtre privée : {error}
 Cannot print: no print dialog ({why}), and {error}	Impossible d'imprimer : pas de boîte d'impression ({why}), et {error}
 Changelog	Journal des modifications
 Choose folder	Choisir un dossier
@@ -152,6 +153,7 @@ Move Line Up	Monter la ligne
 Move to Other View	Déplacer dans l'autre vue
 New	Nouveau
 New (Ctrl+N)	Nouveau (Ctrl+N)
+New Private Window	Nouvelle fenêtre privée
 Next Bookmark	Signet suivant
 Next match (Enter)	Résultat suivant (Entrée)
 No bookmarks in this file (Ctrl+F2 or click next to a line number)	Aucun signet dans ce fichier (Ctrl+F2 ou clic à côté d'un numéro de ligne)
@@ -186,6 +188,8 @@ Printing cancelled	Impression annulée
 Printing failed	L'impression a échoué
 Printing failed: {error}	L'impression a échoué : {error}
 Print…	Imprimer…
+Privacy	Confidentialité
+Private	Privé
 Quick Search	Recherche rapide
 Quick Search Bar	Barre de recherche rapide
 Read Me	Lisez-moi
@@ -193,6 +197,7 @@ Read-only	Lecture seule
 Read-only until line indexing finishes	Lecture seule jusqu'à la fin de l'indexation des lignes
 Read-only: editing {encoding} files is not supported yet	Lecture seule : la modification des fichiers {encoding} n'est pas encore prise en charge
 Recent Files	Fichiers récents
+Recent files are not remembered	Les fichiers récents ne sont pas mémorisés
 Recording a macro (Ctrl+Shift+R to stop)	Enregistrement d'une macro (Ctrl+Maj+R pour arrêter)
 Redo	Rétablir
 Redo (Ctrl+Y)	Rétablir (Ctrl+Y)
@@ -202,6 +207,8 @@ Reload files changed on disk without asking	Recharger sans demander les fichiers
 Reload silently when there are no unsaved changes; follows the end of the file if the cursor is there	Recharger sans rien dire s'il n'y a pas de modifications non enregistrées ; suit la fin du fichier si le curseur y est
 Reloaded {name}	{name} rechargé
 Reloading discards your unsaved changes.	Recharger abandonne vos modifications non enregistrées.
+Remember recently opened files	Mémoriser les fichiers ouverts récemment
+Reopen the last session's files on start	Rouvrir les fichiers de la dernière session au démarrage
 Reopen with Encoding	Rouvrir avec l'encodage
 Replace	Remplacer
 Replace All	Tout remplacer
@@ -230,6 +237,7 @@ Save As…	Enregistrer sous…
 Save changes to "{name}"?	Enregistrer les modifications de « {name} » ?
 Save or undo your changes first	Enregistrez ou annulez d'abord vos modifications
 Saved {name}	{name} enregistré
+Saves no recent files, session, backups or settings	N'enregistre ni fichiers récents, ni session, ni sauvegardes, ni préférences
 Saving as {encoding}	Enregistrement en {encoding}
 Saving converts the file to {encoding}	L'enregistrement convertit le fichier en {encoding}
 Saving writes it again	L'enregistrement le réécrit
@@ -282,6 +290,7 @@ The text stays as it is; the next save writes it in this encoding	Le texte reste
 Theme	Thème
 Theme:	Thème :
 This document is read-only	Ce document est en lecture seule
+This is a private window: it saves no recent files, session, backups or settings. Changes made in Preferences last until it closes.	Ceci est une fenêtre privée : elle n'enregistre ni fichiers récents, ni session, ni sauvegardes, ni préférences. Les changements de préférences durent jusqu'à sa fermeture.
 This language has no comment syntax	Ce langage n'a pas de syntaxe de commentaire
 Toggle Bookmark	Basculer le signet
 Toggle Comment	Basculer le commentaire
@@ -289,6 +298,7 @@ Too large to print (over {size})	Trop grand pour être imprimé (plus de {size})
 Too much text for a line command (limit {n} MiB)	Trop de texte pour une commande de ligne (limite {n} Mio)
 Toolbar	Barre d'outils
 Trim Trailing Spaces	Supprimer les espaces en fin de ligne
+Turning this off also clears the list	La désactivation vide aussi la liste
 Type to search	Tapez pour rechercher
 Undo	Annuler
 Undo (Ctrl+Z)	Annuler (Ctrl+Z)
@@ -296,6 +306,7 @@ Unfold All	Tout déplier
 Unfold Current Block	Déplier le bloc courant
 Unmatched bracket	Crochet sans correspondant
 Unsaved changes	Modifications non enregistrées
+Unsaved text still comes back, as long as keeping unsaved changes on exit (Files page) is on.	Le texte non enregistré revient quand même, tant que l'option de garder les modifications non enregistrées en quittant (page Fichiers) est activée.
 Version {version}	Version {version}
 View	Affichage
 Wait until the file has loaded to print it	Attendez que le fichier soit chargé pour l'imprimer

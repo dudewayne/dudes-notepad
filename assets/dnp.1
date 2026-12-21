@@ -90,6 +90,11 @@ Start without the files of the last session, and leave the saved session
 as it is for the next start.
 Unsaved changes are asked about on exit.
 .TP
+.B \-\-private
+Open a private window: it writes no recent files, session, backups, macros,
+settings or crash note, and neither hands files to a running dnp nor takes any.
+Unsaved changes are asked about on exit, and are lost in a crash.
+.TP
 .BR \-h ", " \-\-help
 Show the options and the language names, then exit.
 .TP
@@ -117,6 +122,9 @@ Save, save as
 .TP
 .B Ctrl+P
 Print
+.TP
+.B Ctrl+Shift+N
+New private window
 .TP
 .B Ctrl+,
 Preferences
@@ -190,7 +198,8 @@ Close the window or dialog in use
 .TP
 .I $XDG_DATA_HOME/dnp/app.ron
 Settings, the open files with their cursor, scroll position and bookmarks,
-recent files, window size and the last macro.
+recent files (unless turned off in Preferences), languages picked by hand for
+files, window size and the last macro.
 .I $XDG_DATA_HOME
 defaults to
 .IR ~/.local/share .

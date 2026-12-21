@@ -30,6 +30,34 @@ fn show_items(path: &Path) -> zbus::Result<()> {
     Ok(())
 }
 
+/// Starts another dnp as a private window.
+pub fn open_private_window() -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let mut child = std::process::Command::new(own_program(std::env::current_exe()?))
+        .arg("--private")
+        .stdin(std::process::Stdio::null())
+        // Ctrl+C in the terminal that started this dnp leaves it running.
+        .process_group(0)
+        .spawn()?;
+    // Waiting reaps the child, so no zombie stays behind.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Linux adds " (deleted)" to the path of a running program that an update
+/// has replaced; the new version is at the path without it.
+fn own_program(exe: PathBuf) -> PathBuf {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    if exe.exists() {
+        return exe;
+    }
+    match exe.as_os_str().as_bytes().strip_suffix(b" (deleted)") {
+        Some(p) => PathBuf::from(OsStr::from_bytes(p)),
+        None => exe,
+    }
+}
+
 fn open_with_xdg(dir: PathBuf) {
     // Waiting reaps the child, so no zombie stays behind.
     if let Ok(mut child) = std::process::Command::new("xdg-open").arg(dir).spawn() {
@@ -55,6 +83,15 @@ pub fn file_uri(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_program_survives_an_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("dnp");
+        std::fs::write(&exe, "").unwrap();
+        assert_eq!(own_program(exe.clone()), exe);
+        assert_eq!(own_program(dir.path().join("dnp (deleted)")), exe);
+    }
 
     #[test]
     fn file_uris_are_percent_encoded() {

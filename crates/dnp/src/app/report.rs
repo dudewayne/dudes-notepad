@@ -92,12 +92,15 @@ impl DnpApp {
             (
                 "Settings",
                 format!(
-                    "word wrap {}, column mode {}, completion {}, keep unsaved {}, more windows {}",
+                    "word wrap {}, column mode {}, completion {}, keep unsaved {}, more windows {}, \
+                     reopen session {}, private window {}",
                     on(s.word_wrap),
                     on(s.column_mode),
                     on(s.auto_complete),
                     on(!s.ask_to_save_on_exit),
                     on(s.allow_multiple_instances),
+                    on(s.reopen_session),
+                    on(self.private),
                 ),
             ),
             (

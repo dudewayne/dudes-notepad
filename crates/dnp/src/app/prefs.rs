@@ -15,17 +15,25 @@ pub(super) enum Page {
     General,
     Editing,
     Files,
+    Privacy,
     Colors,
 }
 
 impl Page {
-    const ALL: [Page; 4] = [Page::General, Page::Editing, Page::Files, Page::Colors];
+    const ALL: [Page; 5] = [
+        Page::General,
+        Page::Editing,
+        Page::Files,
+        Page::Privacy,
+        Page::Colors,
+    ];
 
     fn label(self) -> &'static str {
         match self {
             Page::General => tr!("General"),
             Page::Editing => tr!("Editing"),
             Page::Files => tr!("Files"),
+            Page::Privacy => tr!("Privacy"),
             Page::Colors => tr!("Colors"),
         }
     }
@@ -48,6 +56,7 @@ impl DnpApp {
         }
         let mut open = true;
         let mut close = false;
+        let private = self.private;
         let page = &mut self.prefs_page;
         let s = &mut self.settings;
         let shown = egui::Window::new(tr!("Preferences"))
@@ -74,7 +83,8 @@ impl DnpApp {
                             match page {
                                 Page::General => general(ui, s),
                                 Page::Editing => editing(ui, s),
-                                Page::Files => files(ui, s),
+                                Page::Files => files(ui, s, private),
+                                Page::Privacy => privacy(ui, s, private),
                                 Page::Colors => colors(ui, s),
                             }
                         },
@@ -224,10 +234,13 @@ fn editing(ui: &mut egui::Ui, s: &mut Settings) {
         .on_hover_text(tr!("Line endings as CR and LF marks"));
 }
 
-fn files(ui: &mut egui::Ui, s: &mut Settings) {
+fn files(ui: &mut egui::Ui, s: &mut Settings, private: bool) {
     let mut keep = !s.ask_to_save_on_exit;
     if ui
-        .checkbox(&mut keep, tr!("Keep unsaved changes on exit"))
+        .add_enabled(
+            !private,
+            egui::Checkbox::new(&mut keep, tr!("Keep unsaved changes on exit")),
+        )
         .on_hover_text(tr!(
             "Exit without asking to save: unsaved tabs come back unsaved on the next start"
         ))
@@ -240,6 +253,48 @@ fn files(ui: &mut egui::Ui, s: &mut Settings) {
         tr!("Reload files changed on disk without asking"),
     )
     .on_hover_text(tr!("Only files without unsaved changes"));
+}
+
+fn privacy(ui: &mut egui::Ui, s: &mut Settings, private: bool) {
+    if private {
+        ui.label(tr!(
+            "This is a private window: it saves no recent files, session, \
+             backups or settings. Changes made in Preferences last until it closes."
+        ));
+        return;
+    }
+    let mut remember = s.remember_recent;
+    if ui
+        .checkbox(&mut remember, tr!("Remember recently opened files"))
+        .on_hover_text(tr!("Turning this off also clears the list"))
+        .changed()
+    {
+        s.set_remember_recent(remember);
+    }
+    let mut reopen = s.reopen_session;
+    if ui
+        .checkbox(&mut reopen, tr!("Reopen the last session's files on start"))
+        .changed()
+    {
+        s.set_reopen_session(reopen);
+    }
+    ui.label(
+        egui::RichText::new(tr!(
+            "Unsaved text still comes back, as long as keeping unsaved changes \
+             on exit (Files page) is on."
+        ))
+        .weak(),
+    );
+    ui.add_space(6.0);
+    if ui
+        .add_enabled(
+            !s.recent.is_empty(),
+            egui::Button::new(tr!("Clear Recent Files")),
+        )
+        .clicked()
+    {
+        s.recent.clear();
+    }
 }
 
 /// Each editor colour with a picker and a Reset button. Each theme keeps

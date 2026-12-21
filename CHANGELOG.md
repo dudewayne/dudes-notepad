@@ -6,6 +6,17 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Edit → Preferences → Privacy: "Remember recently opened files" turns the
+  list in File → Recent Files off, and clears it.
+- "Reopen the last session's files on start", on the same page: when off,
+  dnp starts empty and does not store which files were open. Unsaved text
+  still comes back if dnp is set to keep it.
+- Private windows (File → New Private Window, Ctrl+Shift+N, or
+  `dnp --private`) write nothing to dnp's data folder: no recent files,
+  session, backups, macros, settings or crash note.
+
 ## [0.7.5] - 2026-12-20
 
 ### Fixed

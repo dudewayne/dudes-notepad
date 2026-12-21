@@ -32,6 +32,7 @@ Bookmark marks in the margin	Segnalibri nel margine
 Bookmarks	Segnalibri
 Can't find "{text}"	Impossibile trovare "{text}"
 Cancel	Annulla
+Cannot open a private window: {error}	Impossibile aprire una finestra privata: {error}
 Cannot print: no print dialog ({why}), and {error}	Impossibile stampare: nessuna finestra di stampa ({why}), e {error}
 Changelog	Registro delle modifiche
 Choose folder	Scegli cartella
@@ -152,6 +153,7 @@ Move Line Up	Sposta riga su
 Move to Other View	Sposta nell'altra vista
 New	Nuovo
 New (Ctrl+N)	Nuovo (Ctrl+N)
+New Private Window	Nuova finestra privata
 Next Bookmark	Segnalibro successivo
 Next match (Enter)	Occorrenza successiva (Invio)
 No bookmarks in this file (Ctrl+F2 or click next to a line number)	Nessun segnalibro in questo file (Ctrl+F2 o clic accanto a un numero di riga)
@@ -186,6 +188,8 @@ Printing cancelled	Stampa annullata
 Printing failed	Stampa non riuscita
 Printing failed: {error}	Stampa non riuscita: {error}
 Print…	Stampa…
+Privacy	Privacy
+Private	Privato
 Quick Search	Ricerca rapida
 Quick Search Bar	Barra di ricerca rapida
 Read Me	Leggimi
@@ -193,6 +197,7 @@ Read-only	Sola lettura
 Read-only until line indexing finishes	Sola lettura finché l'indicizzazione delle righe non termina
 Read-only: editing {encoding} files is not supported yet	Sola lettura: la modifica dei file {encoding} non è ancora supportata
 Recent Files	File recenti
+Recent files are not remembered	I file recenti non vengono ricordati
 Recording a macro (Ctrl+Shift+R to stop)	Registrazione di una macro (Ctrl+Maiusc+R per fermare)
 Redo	Ripeti
 Redo (Ctrl+Y)	Ripeti (Ctrl+Y)
@@ -202,6 +207,8 @@ Reload files changed on disk without asking	Ricarica senza chiedere i file modif
 Reload silently when there are no unsaved changes; follows the end of the file if the cursor is there	Ricarica in silenzio se non ci sono modifiche non salvate; segue la fine del file se il cursore è lì
 Reloaded {name}	{name} ricaricato
 Reloading discards your unsaved changes.	Ricaricare scarta le modifiche non salvate.
+Remember recently opened files	Ricorda i file aperti di recente
+Reopen the last session's files on start	Riapri i file dell'ultima sessione all'avvio
 Reopen with Encoding	Riapri con la codifica
 Replace	Sostituisci
 Replace All	Sostituisci tutto
@@ -230,6 +237,7 @@ Save As…	Salva con nome…
 Save changes to "{name}"?	Salvare le modifiche a "{name}"?
 Save or undo your changes first	Salva o annulla prima le modifiche
 Saved {name}	{name} salvato
+Saves no recent files, session, backups or settings	Non salva file recenti, sessione, backup o preferenze
 Saving as {encoding}	Salvataggio come {encoding}
 Saving converts the file to {encoding}	Il salvataggio converte il file in {encoding}
 Saving writes it again	Il salvataggio lo riscrive
@@ -282,6 +290,7 @@ The text stays as it is; the next save writes it in this encoding	Il testo resta
 Theme	Tema
 Theme:	Tema:
 This document is read-only	Questo documento è in sola lettura
+This is a private window: it saves no recent files, session, backups or settings. Changes made in Preferences last until it closes.	Questa è una finestra privata: non salva file recenti, sessione, backup o preferenze. Le modifiche alle preferenze valgono fino alla sua chiusura.
 This language has no comment syntax	Questo linguaggio non ha sintassi di commento
 Toggle Bookmark	Attiva/disattiva segnalibro
 Toggle Comment	Attiva/disattiva commento
@@ -289,6 +298,7 @@ Too large to print (over {size})	Troppo grande da stampare (oltre {size})
 Too much text for a line command (limit {n} MiB)	Troppo testo per un comando di riga (limite {n} MiB)
 Toolbar	Barra degli strumenti
 Trim Trailing Spaces	Rimuovi spazi finali
+Turning this off also clears the list	Disattivandola si svuota anche l'elenco
 Type to search	Digita per cercare
 Undo	Annulla
 Undo (Ctrl+Z)	Annulla (Ctrl+Z)
@@ -296,6 +306,7 @@ Unfold All	Espandi tutto
 Unfold Current Block	Espandi il blocco corrente
 Unmatched bracket	Parentesi senza corrispondente
 Unsaved changes	Modifiche non salvate
+Unsaved text still comes back, as long as keeping unsaved changes on exit (Files page) is on.	Il testo non salvato ritorna comunque, finché è attivo il mantenimento delle modifiche non salvate all'uscita (pagina File).
 Version {version}	Versione {version}
 View	Visualizza
 Wait until the file has loaded to print it	Attendi il caricamento del file per stamparlo
