@@ -54,6 +54,7 @@ Column selection: Alt+drag, Alt+Shift+arrows	Seleção em coluna: Alt+arrastar, 
 Convert to	Converter para
 Copy	Copiar
 Copy (Ctrl+C)	Copiar (Ctrl+C)
+Copy Link	Copiar link
 Copy Path	Copiar caminho
 Copy Report	Copiar o relatório
 Count	Contar
@@ -167,6 +168,7 @@ Nothing is sent from here. Open on GitHub shows the issue in your browser, where
 Numbers in the gutter (the cursor's line uses the text colour)	Números na margem (a linha do cursor usa a cor do texto)
 Only files without unsaved changes	Somente arquivos sem alterações não salvas
 Open Containing Folder	Abrir a pasta que o contém
+Open Link	Abrir link
 Open on GitHub	Abrir no GitHub
 Open…	Abrir…
 Open… (Ctrl+O)	Abrir… (Ctrl+O)

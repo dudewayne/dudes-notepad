@@ -194,6 +194,8 @@ out. View → Toolbar hides the toolbar.
 Mouse:
 - Right-click the text for Undo, Redo, Cut, Copy, Paste, Delete and Select
   All.
+- Right-click a web address (`http://`, `https://` or `www.`) to open it in
+  the browser or copy it.
 - Double-click selects a word, and triple-click selects a line.
 - Click a line number to select that line.
 - Click the margin next to it to toggle a bookmark.

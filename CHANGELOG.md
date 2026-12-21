@@ -6,6 +6,10 @@ All notable changes to dnp are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Right-clicking a web address in the text offers Open Link and Copy Link.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

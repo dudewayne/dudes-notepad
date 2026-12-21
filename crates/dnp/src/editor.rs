@@ -125,6 +125,8 @@ pub struct EditorState {
     /// Pass in which the context menu asked for the clipboard: its Paste
     /// event may come before the editor has its focus back.
     paste_requested: Option<u64>,
+    /// The web address the context menu was opened on.
+    link: Option<String>,
     block_drag: bool,
     /// While recording a macro: the keyboard and clipboard events handled.
     pub recorder: Option<Vec<Event>>,
@@ -181,6 +183,7 @@ impl Default for EditorState {
             brace: None,
             queued: Vec::new(),
             paste_requested: None,
+            link: None,
             block_drag: false,
             recorder: None,
             rows: 1,
@@ -1200,6 +1203,25 @@ pub fn show(
     }
 
     // ----- context menu ----------------------------------------------------
+    if response.secondary_clicked() {
+        // Only on the text itself: beside or below it, `pos_at` gives the
+        // nearest text, which the click was not meant for.
+        st.link = response
+            .interact_pointer_pos()
+            .filter(|p| text_rect.contains(*p))
+            .and_then(|p| {
+                let ((line, sub), true) = row_at(doc, st, p.y) else {
+                    return None;
+                };
+                let row = m.layout(ui, doc, line)?;
+                let x = p.x - text_rect.left() - TEXT_PAD + st.scroll_x;
+                if x > row.rows[sub.min(row.rows.len() - 1)].end_x() {
+                    return None;
+                }
+                let link = doc.link_at(pos_at(doc, st, p))?;
+                String::from_utf8(doc.slice(link)).ok()
+            });
+    }
     // A right-click outside the selection first moves the cursor there.
     if response.secondary_clicked()
         && st.block.is_none()
@@ -1730,6 +1752,19 @@ fn context_menu(
         )
         .clicked()
     };
+    if let Some(link) = st.link.clone() {
+        // The hint shows where it leads: the text may be wrapped or cut off.
+        let url = web_url(&link);
+        if ui.button(tr!("Open Link")).on_hover_text(&url).clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
+            st.focus();
+        }
+        if ui.button(tr!("Copy Link")).on_hover_text(&link).clicked() {
+            ui.ctx().copy_text(link);
+            st.focus();
+        }
+        ui.separator();
+    }
     let mut event = None;
     if entry(ui, tr!("Undo"), "Ctrl+Z", editable) {
         event = Some(key(Key::Z, Modifiers::COMMAND));
@@ -1772,6 +1807,15 @@ fn context_menu(
         rec.push(ev.clone());
     }
     handle_event(ui, doc, st, m, &ev, rows)
+}
+
+/// The address to open for a link in the text: "www.…" lacks the scheme.
+fn web_url(link: &str) -> String {
+    if link.contains("://") && !link.to_ascii_lowercase().starts_with("www.") {
+        link.to_owned()
+    } else {
+        format!("https://{link}")
+    }
 }
 
 /// Events a macro records: typing, editing keys and the clipboard.
@@ -2534,6 +2578,16 @@ mod tests {
         assert_eq!(rows_of("abcde ###xy", 7), ["abcde ###", "xy"]);
         // Narrower than one char: one char per row.
         assert_eq!(rows_of("abc", 0), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn links_open_with_a_scheme() {
+        assert_eq!(web_url("http://a.b/"), "http://a.b/");
+        assert_eq!(web_url("www.a.b"), "https://www.a.b");
+        assert_eq!(
+            web_url("www.a.b/?u=http://c"),
+            "https://www.a.b/?u=http://c"
+        );
     }
 
     #[test]
